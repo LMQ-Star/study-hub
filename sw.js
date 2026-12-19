@@ -1,14 +1,12 @@
 /* 沛沛专属刷题 Service Worker：在线优先，离线回退本地缓存。 */
-const CACHE = "studyhub-v1.0.0";
+const CACHE = "studyhub-v1.0.1";
 const ASSETS = [
   "./",
   "./index.html",
   "./style.css",
   "./subjects/registry.js",
   "./subjects/history/config.js",
-  "./subjects/history/data.js",
   "./subjects/anatomy/config.js",
-  "./subjects/anatomy/data.js",
   "./app.js",
   "./manifest.webmanifest",
   "./icon.svg",

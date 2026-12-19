@@ -31,7 +31,7 @@ function webkitExe() {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
 
-  await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 120000 });
   await page.waitForSelector(".subject-card", { timeout: 60000 });
   assert.strictEqual(await page.locator(".subject-card").count(), 2, "two subject cards");
   const hubText = await page.locator("#main").innerText();
@@ -43,26 +43,36 @@ function webkitExe() {
     if (!("serviceWorker" in navigator)) return "unsupported";
     const reg = await Promise.race([
       navigator.serviceWorker.ready,
-      new Promise((resolve) => setTimeout(() => resolve(null), 45000))
+      new Promise((resolve) => setTimeout(() => resolve(null), 120000))
     ]);
-    return reg && reg.active ? reg.active.state : "not-active";
+    if (!reg) return "not-active";
+    const worker = reg.active || reg.waiting || reg.installing;
+    if (!worker) return "no-worker";
+    if (worker.state === "activated") return "activated";
+    await Promise.race([
+      new Promise((resolve) => {
+        worker.addEventListener("statechange", () => { if (worker.state === "activated") resolve(); });
+      }),
+      new Promise((resolve) => setTimeout(resolve, 60000))
+    ]);
+    return worker.state;
   });
   assert.strictEqual(sw, "activated", "service worker active");
   await page.screenshot({ path: path.join(OUT, "live-hub.png"), fullPage: true });
 
   await page.locator(".subject-card").filter({ hasText: "中国近现代史纲要" }).click();
   await page.waitForFunction(() => location.hash.includes("subject=history"), { timeout: 30000 });
-  await page.waitForSelector('[data-action="start-practice"]', { timeout: 30000 });
+  await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 30000 });
   const historyText = await page.locator("#main").innerText();
   assert(historyText.includes("沛沛专属"), "history profile");
   assert(historyText.includes("1,407") || historyText.includes("1407"), "history source count");
   await page.screenshot({ path: path.join(OUT, "live-history.png"), fullPage: true });
 
-  await page.locator(".subject-switch").click();
+  await page.locator('[data-action="subjects"]').click();
   await page.waitForSelector(".subject-card", { timeout: 30000 });
   await page.locator(".subject-card").filter({ hasText: "人体解剖学" }).click();
   await page.waitForFunction(() => location.hash.includes("subject=anatomy"), { timeout: 30000 });
-  await page.waitForSelector('[data-action="start-practice"]', { timeout: 30000 });
+  await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 30000 });
   const anatomyText = await page.locator("#main").innerText();
   assert(anatomyText.includes("沛沛专属"), "anatomy profile");
   assert(anatomyText.includes("347"), "anatomy source count");

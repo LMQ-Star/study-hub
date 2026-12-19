@@ -2,7 +2,7 @@
 
 > 一个入口，多个科目；题目、词条、教材和进度各自独立。
 
-纯静态 PWA，无后端、无账号、无 iframe。题库按科目懒加载，所有学习进度只保存在当前浏览器本机。
+纯静态 PWA，无后端、无账号、无 iframe。题库按科目懒加载，所有学习进度只保存在当前浏览器本机。首次进入某个科目后，该科题库会被 Service Worker 缓存，之后可离线使用。
 
 - 线上地址：https://lmq-star.github.io/study-hub/
 - 仓库：https://github.com/LMQ-Star/study-hub
