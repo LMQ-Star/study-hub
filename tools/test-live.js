@@ -1,0 +1,74 @@
+/* study-hub 线上冒烟：科目中心、两科加载、Service Worker。 */
+const fs = require("fs");
+const path = require("path");
+const assert = require("assert");
+let webkit;
+try { ({ webkit } = require("playwright-core")); }
+catch (e) { ({ webkit } = require(path.resolve(__dirname, "..", "..", "modern-history-review", "node_modules", "playwright-core"))); }
+
+const URL = process.env.STUDY_HUB_URL || "https://lmq-star.github.io/study-hub/";
+const OUT = path.join(__dirname, "..", "test-results");
+
+function webkitExe() {
+  if (process.env.WEBKIT_EXE && fs.existsSync(process.env.WEBKIT_EXE)) return process.env.WEBKIT_EXE;
+  const base = path.join(process.env.LOCALAPPDATA || "", "ms-playwright");
+  if (!fs.existsSync(base)) return undefined;
+  for (const d of fs.readdirSync(base).filter((n) => n.startsWith("webkit-")).sort().reverse()) {
+    const p = path.join(base, d, "Playwright.exe");
+    if (fs.existsSync(p)) return p;
+  }
+  return undefined;
+}
+
+(async function main() {
+  fs.mkdirSync(OUT, { recursive: true });
+  const browser = await webkit.launch({ headless: true, executablePath: webkitExe() });
+  const context = await browser.newContext({
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN"
+  });
+  const page = await context.newPage();
+  const errors = [];
+  page.on("pageerror", (e) => errors.push(String(e)));
+  page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
+
+  await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.waitForSelector(".subject-card", { timeout: 60000 });
+  assert.strictEqual(await page.locator(".subject-card").count(), 2, "two subject cards");
+  const hubText = await page.locator("#main").innerText();
+  assert(hubText.includes("沛沛专属"), "hub title");
+  assert(hubText.includes("中国近现代史纲要"), "history card");
+  assert(hubText.includes("人体解剖学"), "anatomy card");
+
+  const sw = await page.evaluate(async () => {
+    if (!("serviceWorker" in navigator)) return "unsupported";
+    const reg = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise((resolve) => setTimeout(() => resolve(null), 45000))
+    ]);
+    return reg && reg.active ? reg.active.state : "not-active";
+  });
+  assert.strictEqual(sw, "activated", "service worker active");
+  await page.screenshot({ path: path.join(OUT, "live-hub.png"), fullPage: true });
+
+  await page.locator(".subject-card").filter({ hasText: "中国近现代史纲要" }).click();
+  await page.waitForFunction(() => location.hash.includes("subject=history"), { timeout: 30000 });
+  await page.waitForSelector('[data-action="start-practice"]', { timeout: 30000 });
+  const historyText = await page.locator("#main").innerText();
+  assert(historyText.includes("沛沛专属"), "history profile");
+  assert(historyText.includes("1,407") || historyText.includes("1407"), "history source count");
+  await page.screenshot({ path: path.join(OUT, "live-history.png"), fullPage: true });
+
+  await page.locator(".subject-switch").click();
+  await page.waitForSelector(".subject-card", { timeout: 30000 });
+  await page.locator(".subject-card").filter({ hasText: "人体解剖学" }).click();
+  await page.waitForFunction(() => location.hash.includes("subject=anatomy"), { timeout: 30000 });
+  await page.waitForSelector('[data-action="start-practice"]', { timeout: 30000 });
+  const anatomyText = await page.locator("#main").innerText();
+  assert(anatomyText.includes("沛沛专属"), "anatomy profile");
+  assert(anatomyText.includes("347"), "anatomy source count");
+  await page.screenshot({ path: path.join(OUT, "live-anatomy.png"), fullPage: true });
+
+  assert.strictEqual(errors.length, 0, "console/page errors: " + errors.join(" | "));
+  await browser.close();
+  console.log("PASS live study-hub: hub=2 subjects, SW=" + sw + ", history=1407, anatomy=347");
+})().catch((e) => { console.error("FAIL " + e.stack); process.exit(1); });
