@@ -521,7 +521,7 @@
     SUBJECTS.forEach(function (sub) {
       const sm = subjectSummary(sub);
       const days = subjectDays(sub.examDate);
-      const total = Number(sub.stats && sub.stats.items) || 0;
+      const total = Number(sub.stats && (sub.stats.source || sub.stats.items)) || 0;
       h += '<button class="subject-card" style="--subject-accent:' + escAttr(sub.accent || "#a61b29") + '" type="button" data-action="open-subject" data-subject="' + escAttr(sub.id) + '">' +
         '<span class="subject-icon">' + esc(sub.icon || "科") + '</span>' +
         '<span class="subject-body"><b>' + esc(sub.name) + '</b>' +

@@ -58,6 +58,8 @@ const server = http.createServer((req, res) => {
   const hubText = await page.locator("#main").innerText();
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("人体解剖学"), "anatomy card");
+  assert(hubText.includes("1,407"), "hub history denominator uses source count");
+  assert(hubText.includes("347"), "hub anatomy denominator uses source count");
   await page.screenshot({ path: path.join(OUT, "hub.png"), fullPage: true });
 
   // 历史
