@@ -24,13 +24,14 @@ window.STUDY_SUBJECT_CONFIGS.chemistry = {
   legacyKey: "",
   reportUrl: "",
   stats: { items: 500, source: 300, terms: 60, notes: 20, chapters: 8 },
+  hubTotal: 300,
   labels: { chapterTitle: "按章刷题", chapterShort: "章", notes: "教材过关", memory: "速记" },
-  features: { read: true, termGuess: true, mock: true, pomodoro: true, timeline: false, compare: false, cards: false }
+  features: { read: true, termGuess: true, mock: true, pomodoro: true, allBank: false, timeline: false, compare: false, cards: false }
 };
 ```
 
-- `stats.source` 是首页“几天过完”和科目中心卡片的分母；`stats.items` 是整个题库数量。
-- `features` 控制教材页是否显示时间轴 / 对比 / 卡片。没有对应数据就设 `false`。
+- `hubTotal` 是科目中心卡片的分母；不填则回退到 `stats.source` 或 `stats.items`。`stats.source` 是首页“几天过完”的题数，`stats.items` 是整个题库数量。
+- `features` 控制教材页是否显示时间轴 / 对比 / 卡片，以及练习页是否显示“全部题库”入口。没有对应数据就设 `false`。
 - 旧站点有独立进度 key 时填 `legacyKey`；没有就留空。
 - `dataUrl` 必须相对站点根目录，且能被 Service Worker 缓存到。
 - 配色建议：不同科目用不同 `accent`，只影响科目中心图标和首页主色。
@@ -105,7 +106,7 @@ node tools\test-migration.js
 subjects/registry.js 的 order 决定顺序，app.js 是两科共用的引擎，不要复制它，不要用 iframe。
 请输出：
 1) subjects/<id>/config.js（id、order、name、shortName、icon、brand、accent、target、examDate、
-   dataUrl、dataVersion、stats、labels、features、legacyKey、reportUrl）
+   dataUrl、dataVersion、hubTotal、stats、labels、features、legacyKey、reportUrl）
 2) subjects/<id>/data.js；字段必须尽量使用 meta/items/terms/notes/timeline/comparisons/cards/sources/mock。
    items 的 type 使用 single/multi/judge/fill/term/short；保留题目原始 id、解析、来源和章节。
    没有的词条/时间轴/对比/卡片就输出空数组，不要把历史内容混进来。

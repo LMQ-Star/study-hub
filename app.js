@@ -521,7 +521,7 @@
     SUBJECTS.forEach(function (sub) {
       const sm = subjectSummary(sub);
       const days = subjectDays(sub.examDate);
-      const total = Number(sub.stats && (sub.stats.source || sub.stats.items)) || 0;
+      const total = Number(sub.hubTotal) || Number(sub.stats && (sub.stats.source || sub.stats.items)) || 0;
       h += '<button class="subject-card" style="--subject-accent:' + escAttr(sub.accent || "#a61b29") + '" type="button" data-action="open-subject" data-subject="' + escAttr(sub.id) + '">' +
         '<span class="subject-icon">' + esc(sub.icon || "科") + '</span>' +
         '<span class="subject-body"><b>' + esc(sub.name) + '</b>' +
@@ -1135,6 +1135,7 @@
       h += '<div class="mode-grid">' +
         modeCard("考前 20 题", "冲", "start-quick") +
         modeCard("看释义猜名词", "猜", "start-term-guess") +
+        (ACTIVE_SUBJECT.features && ACTIVE_SUBJECT.features.allBank ? modeCard("全部题库", "库", "start-all-bank") : "") +
         '</div>';
       h += '<div class="section-head"><h2>' + esc(chapterTitle()) + '</h2></div><div class="chapter-grid">';
       chapters.forEach(function (ch) {
@@ -1182,6 +1183,14 @@
     const rest = shuffled(src.filter(function (q) { return !!state.progress[q.id] && !state.wrong[q.id]; }));
     const ids = wrong.concat(fresh, rest).slice(0, 20).map(function (q) { return q.id; });
     SESSION = newSession(ids, "quick", "考前 20 题", null);
+    go("quiz");
+  }
+  function startAllBank() {
+    const pool = DATA.items;
+    if (!pool.length) { toast("还没有题库"); return; }
+    const ordered = takeBatch(pool);
+    SESSION = newSession(ordered.map(function (q) { return q.id; }), "practice", "全部题库", null);
+    SESSION.practice = true;
     go("quiz");
   }
   function startReadDrill() {
@@ -2250,6 +2259,7 @@
       case "filter-reset": ui.filter = { type: "", period: "", chapter: "", topic: "", source: "" }; render(); break;
       case "start-practice": startPractice(); break;
       case "start-quick": startQuick(); break;
+      case "start-all-bank": startAllBank(); break;
       case "start-term-guess": startTermGuess(); break;
       case "start-read": startReadDrill(); break;
       case "read-know": markRead(true); break;

@@ -59,7 +59,7 @@ const server = http.createServer((req, res) => {
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("人体解剖学"), "anatomy card");
   assert(hubText.includes("1,407"), "hub history denominator uses source count");
-  assert(hubText.includes("347"), "hub anatomy denominator uses source count");
+  assert(hubText.includes("3,197"), "hub anatomy denominator uses full bank");
   await page.screenshot({ path: path.join(OUT, "hub.png"), fullPage: true });
 
   // 历史
@@ -120,6 +120,16 @@ const server = http.createServer((req, res) => {
   await page.click('[data-action="submit"]');
   await page.waitForTimeout(100);
   assert(await page.evaluate(() => window.__MH_TEST__.getState().stats.answered) >= 1, "anatomy answer saved");
+  await page.click('[data-action="exit-quiz"]');
+
+  // 解剖额外模式：全部 3197 题，仍然每批 20
+  await page.click('#tabbar [data-path="quiz"]');
+  await page.waitForSelector('[data-action="start-all-bank"]', { timeout: 10000 });
+  await page.screenshot({ path: path.join(OUT, "anatomy-practice-menu.png"), fullPage: true });
+  assert.strictEqual(await page.locator('[data-action="start-all-bank"]').count(), 1, "anatomy all-bank entry");
+  await page.click('[data-action="start-all-bank"]');
+  await page.waitForSelector("#sessionClock");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSession().ids.length), 20, "all-bank batch 20");
   await page.click('[data-action="exit-quiz"]');
 
   // 考研共享模式：看释义猜名词（解剖）

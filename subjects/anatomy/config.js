@@ -16,6 +16,7 @@
     dataUrl: "subjects/anatomy/data.js",
     legacyKey: "anatomy_review_v1",
     dataVersion: "2.0",
+    hubTotal: 3197,
     stats: { items: 3197, source: 347, terms: 245, notes: 210, textbook: 109, memory: 101, sections: 12, chapters: 5 },
     labels: {
       chapterTitle: "按系统刷题",
@@ -28,6 +29,7 @@
       termGuess: true,
       mock: true,
       pomodoro: true,
+      allBank: true,
       timeline: false,
       compare: false,
       cards: false
