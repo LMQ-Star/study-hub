@@ -7,6 +7,8 @@
 - 线上地址：https://lmq-star.github.io/study-hub/
 - 仓库：https://github.com/LMQ-Star/study-hub
 
+![study-hub 二维码](qr-code.png)
+
 ## 已接入科目
 
 | 科目 | 题量 | 原题 | 词条 | 教材过关 | 目标 | 考试日期 |
