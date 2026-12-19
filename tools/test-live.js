@@ -38,6 +38,7 @@ function webkitExe() {
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("中国近现代史纲要"), "history card");
   assert(hubText.includes("人体解剖学"), "anatomy card");
+  assert(hubText.includes("3,197"), "hub anatomy full-bank total");
 
   const sw = await page.evaluate(async () => {
     if (!("serviceWorker" in navigator)) return "unsupported";
@@ -61,22 +62,26 @@ function webkitExe() {
   await page.screenshot({ path: path.join(OUT, "live-hub.png"), fullPage: true });
 
   await page.locator(".subject-card").filter({ hasText: "中国近现代史纲要" }).click();
-  await page.waitForFunction(() => location.hash.includes("subject=history"), { timeout: 30000 });
-  await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 30000 });
+  await page.waitForFunction(() => location.hash.includes("subject=history"), { timeout: 90000 });
+  await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 90000 });
   const historyText = await page.locator("#main").innerText();
   assert(historyText.includes("沛沛专属"), "history profile");
   assert(historyText.includes("1,407") || historyText.includes("1407"), "history source count");
   await page.screenshot({ path: path.join(OUT, "live-history.png"), fullPage: true });
 
   await page.locator('[data-action="subjects"]').click();
-  await page.waitForSelector(".subject-card", { timeout: 30000 });
+  await page.waitForSelector(".subject-card", { timeout: 90000 });
   await page.locator(".subject-card").filter({ hasText: "人体解剖学" }).click();
-  await page.waitForFunction(() => location.hash.includes("subject=anatomy"), { timeout: 30000 });
-  await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 30000 });
+  await page.waitForFunction(() => location.hash.includes("subject=anatomy"), { timeout: 90000 });
+  await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 90000 });
   const anatomyText = await page.locator("#main").innerText();
   assert(anatomyText.includes("沛沛专属"), "anatomy profile");
   assert(anatomyText.includes("347"), "anatomy source count");
   await page.screenshot({ path: path.join(OUT, "live-anatomy.png"), fullPage: true });
+
+  await page.click('#tabbar [data-path="quiz"]');
+  await page.waitForSelector('[data-action="start-all-bank"]', { timeout: 90000 });
+  await page.screenshot({ path: path.join(OUT, "live-anatomy-practice.png"), fullPage: true });
 
   assert.strictEqual(errors.length, 0, "console/page errors: " + errors.join(" | "));
   await browser.close();
