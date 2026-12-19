@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="纲要刷题">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#8f2733"/>
+      <stop offset="1" stop-color="#5e1620"/>
+    </linearGradient>
+    <linearGradient id="paper" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#fffaf0"/>
+      <stop offset="1" stop-color="#efe3c8"/>
+    </linearGradient>
+  </defs>
+  <rect width="512" height="512" rx="104" fill="url(#bg)"/>
+  <circle cx="256" cy="238" r="168" fill="#000" opacity=".08"/>
+  <path d="M104 144c52-16 106-9 152 22v218c-46-28-100-34-152-18V144z" fill="url(#paper)"/>
+  <path d="M408 144c-52-16-106-9-152 22v218c46-28 100-34 152-18V144z" fill="#f8eedb"/>
+  <path d="M256 166v218" stroke="#c9b38b" stroke-width="10" stroke-linecap="round"/>
+  <path d="M134 190c28-4 56 0 82 12M134 232c28-4 56 0 82 12M134 274c28-4 56 0 82 12" fill="none" stroke="#9c7e51" stroke-width="9" stroke-linecap="round" opacity=".65"/>
+  <path d="M378 190c-28-4-56 0-82 12M378 232c-28-4-56 0-82 12M378 274c-28-4-56 0-82 12" fill="none" stroke="#9c7e51" stroke-width="9" stroke-linecap="round" opacity=".65"/>
+  <circle cx="384" cy="154" r="46" fill="#d9a441"/>
+  <path d="M384 124v60M354 154h60" stroke="#7a1f2b" stroke-width="9" stroke-linecap="round"/>
+  <text x="256" y="438" text-anchor="middle" font-family="KaiTi, STKaiti, Songti SC, serif" font-size="74" font-weight="700" fill="#f3e3c2" letter-spacing="10">纲要</text>
+</svg>

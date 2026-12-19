@@ -1,0 +1,15 @@
+{
+  "name": "peipei-study-hub",
+  "version": "1.0.0",
+  "private": true,
+  "description": "沛沛专属多科目刷题 PWA（中国近现代史纲要 + 人体解剖学）",
+  "scripts": {
+    "check": "node tools/check-data.js",
+    "test": "node tools/smoke.js",
+    "test:migration": "node tools/test-migration.js",
+    "verify": "node --check app.js && npm run check && npm test && npm run test:migration"
+  },
+  "devDependencies": {
+    "playwright-core": "^1.50.0"
+  }
+}
