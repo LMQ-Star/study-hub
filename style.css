@@ -703,6 +703,21 @@ body.hub-mode #tabbar { display: none; }
 .subject-body .progress-line { margin: 0; }
 .subject-arrow { color: #c7c7cc; font-size: 27px; line-height: 1; }
 .hub-empty { grid-column: 1 / -1; }
+.subject-resume { display: inline-block; margin-top: 3px; color: var(--accent); font-size: 12.5px; font-weight: 650; }
+.field-full { grid-column: 1 / -1; }
+.resume-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; width: 100%; text-align: left; cursor: pointer; font-family: inherit; border: 1px solid rgba(182, 59, 59, .28); background: var(--accent-soft, #fbeaeb); }
+.resume-card:active { transform: scale(.99); }
+.resume-kicker { font-size: 12px; font-weight: 700; color: var(--accent); }
+.resume-title { font-size: 17px; font-weight: 750; color: var(--ink); }
+.resume-meta { font-size: 13px; color: var(--muted); }
+.read-why { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); font-size: 13px; line-height: 1.65; white-space: pre-line; }
+.read-why b { color: var(--muted); font-weight: 650; margin-right: 6px; }
+.read-ai, .fb-ai { margin-top: 9px; }
+.ai-btn { width: 100%; margin-top: 0; font-weight: 650; }
+.ai-sheet-card { max-height: 76vh; }
+.ai-body { margin-top: 12px; min-height: 54px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ai-actions { margin-top: 12px; }
+.ai-loading { color: var(--muted); }
 @media (max-width: 480px) {
   .subject-grid { grid-template-columns: 1fr; }
   .hub-head .profile-title { font-size: 38px; }

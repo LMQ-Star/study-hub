@@ -45,7 +45,8 @@ const server = http.createServer((req, res) => {
   const base = "http://127.0.0.1:" + server.address().port + "/";
   const browser = await webkit.launch({ headless: true, executablePath: webkitExe() });
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN"
+    viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN",
+    serviceWorkers: "block"
   });
   const page = await context.newPage();
   const errors = [];
@@ -81,13 +82,76 @@ const server = http.createServer((req, res) => {
   const historyAnswered = await page.evaluate(() => window.__MH_TEST__.getState().stats.answered);
   assert(historyAnswered >= 1, "history answer saved");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.key), "studyhub:v1:history", "history store key");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-ch1-001")), "", "generic history explanation hidden");
+  assert((await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-ch1-004"))).startsWith("关键词"), "useful keyword tail extracted from generic explanation");
+  assert((await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-x-001"))).includes("共产党人"), "useful source-keyword explanation kept");
+  await page.click('[data-action="ask-ai"]');
+  await page.waitForSelector("#aiSheet:not([hidden])");
+  assert((await page.locator("#aiSheetBody").innerText()).includes("API Key"), "AI ask prompts for API key");
+  await page.click("#aiSheetClose");
+  await page.click('[data-action="exit-quiz"]');
+
+  // 同一科退出 + 刷新后仍能继续上次，不丢进度；错题本写入
+  await page.waitForSelector('[data-action="resume-session"]');
+  const resumeText = await page.locator('[data-action="resume-session"]').innerText();
+  assert(resumeText.includes("继续上次") && resumeText.includes("2 / 20"), "resume card after exit");
+  await page.reload({ waitUntil: "networkidle" });
+  await page.waitForSelector('[data-action="resume-session"]');
+  await page.screenshot({ path: path.join(OUT, "history-resume.png"), fullPage: true });
+  await page.click('[data-action="resume-session"]');
+  await page.waitForSelector("#sessionClock");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSession().index), 1, "resumed at next question");
+  const wrongQ = await page.evaluate(() => {
+    const s = window.__MH_TEST__.getSession();
+    const q = window.__MH_TEST__.getData().items.find((x) => x.id === s.ids[s.index]);
+    const letters = String(q.ans || "").toUpperCase().replace(/[^A-H]/g, "");
+    const choices = q.options && q.options.length ? q.options.map((_, i) => String.fromCharCode(65 + i)) : ["A", "B"];
+    return { id: q.id, stem: q.stem, wrong: choices.find((x) => !letters.includes(x)) || "A", type: q.type };
+  });
+  if (["single", "multi", "judge"].includes(wrongQ.type)) {
+    await page.click('.option[data-key="' + wrongQ.wrong + '"]');
+    await page.click('[data-action="submit"]');
+    await page.waitForTimeout(100);
+    assert(await page.evaluate((id) => !!window.__MH_TEST__.getState().wrong[id], wrongQ.id), "wrong answer saved to wrong book");
+  }
+  await page.click('[data-action="exit-quiz"]');
+  await page.click('[data-action="nav"][data-path="wrong"]');
+  await page.waitForSelector("#main .wrong-item");
+  assert((await page.locator("#main").innerText()).includes(wrongQ.stem.slice(0, 16)), "wrong book shows missed history question");
+  await page.click('#tabbar [data-path="home"]');
+
+  // 模拟 AI 接口：不泄露真实 key，验证弹层与返回内容
+  await context.route("**/mock-ai", (route) => {
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({ choices: [{ message: { content: "这是测试讲解：关键是时间点对应正确项。" } }] })
+    });
+  });
+  await page.click('#tabbar [data-path="quiz"]');
+  await page.click('.chapter-btn');
+  await page.waitForSelector("#sessionClock");
+  await page.evaluate(() => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
+    endpoint: location.origin + "/mock-ai", model: "deepseek-chat", key: "test-key"
+  })));
+  await page.click('.option[data-key="A"]');
+  await page.click('[data-action="submit"]');
+  await page.waitForSelector('[data-action="ask-ai"]');
+  await page.click('[data-action="ask-ai"]');
+  await page.waitForFunction(() => {
+    const b = document.getElementById("aiSheetBody");
+    return b && b.textContent.includes("这是测试讲解");
+  });
+  assert((await page.locator("#aiSheetBody").innerText()).includes("关键是时间点"), "AI mock answer shown");
+  await page.screenshot({ path: path.join(OUT, "ai-sheet.png"), fullPage: true });
+  await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
 
   // 去科目中心，回首页
   await page.click('#main [data-action="subjects"]');
   await page.waitForSelector(".subject-card");
   const hub2 = await page.locator("#main").innerText();
-  assert(/已刷\s*1/.test(hub2), "hub shows history progress");
+  assert(/已刷\s*[1-9]/.test(hub2), "hub shows history progress");
 
   // 解剖
   await page.click('[data-subject="anatomy"]');
@@ -148,6 +212,15 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector("#main .option");
   assert((await page.locator("#main").innerText()).includes("交卷"), "mock exam opens");
   await page.click('#tabbar [data-path="home"]');
+
+  // 设置页 AI 表单
+  await page.evaluate(() => { location.hash = "#/settings?subject=anatomy"; });
+  await page.waitForSelector("#aiEndpoint");
+  assert.strictEqual(await page.locator('[data-action="save-ai"]').count(), 1, "AI settings form present");
+  assert.strictEqual(await page.locator("#aiKey").getAttribute("type"), "password", "API key is masked");
+  await page.screenshot({ path: path.join(OUT, "settings-ai.png"), fullPage: true });
+  const overflowSettings = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert(overflowSettings <= 1, "settings mobile overflow: " + overflowSettings);
 
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflow <= 1, "mobile overflow: " + overflow);

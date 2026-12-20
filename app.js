@@ -48,6 +48,12 @@
   let MSESSION = null;
   let toastTimer = 0;
   let lastActiveAt = Date.now();
+  let sessionSaveTimer = 0;
+  let aiSeq = 0;
+  let aiContext = null;
+  let aiAbort = null;
+  const AI_STORE_KEY = "studyhub:v1:ai";
+  const AI_DEFAULT = { endpoint: "https://api.deepseek.com/chat/completions", model: "deepseek-chat", key: "" };
   let ui = {
     filter: { type: "", period: "", chapter: "", topic: "", source: "" },
     shuffle: false,
@@ -520,6 +526,7 @@
     }
     SUBJECTS.forEach(function (sub) {
       const sm = subjectSummary(sub);
+      const saved = savedSessionSummary(sub);
       const days = subjectDays(sub.examDate);
       const total = Number(sub.hubTotal) || Number(sub.stats && (sub.stats.source || sub.stats.items)) || 0;
       h += '<button class="subject-card" style="--subject-accent:' + escAttr(sub.accent || "#a61b29") + '" type="button" data-action="open-subject" data-subject="' + escAttr(sub.id) + '">' +
@@ -528,6 +535,7 @@
         '<span class="subject-meta">目标 ' + esc(sub.target || 60) + ' · ' + (days === null ? "考试日期待定" : (days < 0 ? "已结束" : days + " 天后考试")) + '</span>' +
         progressBar(sm.answered, total) +
         '<span class="subject-meta">已刷 ' + fmtNum(sm.answered) + ' / ' + fmtNum(total) + ' · 正确率 ' + sm.accuracy + '%</span>' +
+        (saved ? '<span class="subject-resume">继续上次 · ' + saved.current + ' / ' + saved.total + ' 题</span>' : '') +
         '</span>' +
         '<span class="subject-arrow">›</span></button>';
     });
@@ -838,6 +846,26 @@
     if (q.type === "fill") return fillAccepted(q).join(" / ");
     return q.ans || "（参考答案待补充）";
   }
+  function usefulExplanation(q) {
+    let e = str(q && (q.explanation || q.explain)).trim();
+    if (!e) return "";
+    e = e.replace(/^通俗解析[：:]\s*/, "").trim();
+    e = e.replace(/^原题正确选项是[：:]?\s*[A-H][。.；;]?\s*(?:这个选项不在其中[。.]?)?/i, "").trim();
+    if (!e) return "";
+    if (/^这个选项(?:不)?在其中[。.]?$/.test(e)) return "";
+    if (/^(暂无解析|暂无解释|无解析|暂无|无)[。.!！]?$/.test(e)) return "";
+    if (/^资料原句关键词是/.test(e)) return e.replace(/^资料原句关键词是/, "").trim();
+    const kw = e.match(/关键词[“「"]([^”」"]+)[”」"][：:][\s\S]+/);
+    if (kw) return kw[0].trim();
+    if (/先分点作答|参考答案按点给分/.test(e)) return "";
+    if (/^本题考查/.test(e) && /先抓题干|先记住答案|题干没有匹配|对应正确项|再对应正确/.test(e)) return "";
+    if (/^(判断题重点核对|先看题干要求|先读题干)/.test(e)) return "";
+    return e;
+  }
+  function aiButton(q, label) {
+    if (!q || !q.id) return "";
+    return '<button class="btn tiny-btn ai-btn" type="button" data-action="ask-ai" data-qid="' + escAttr(q.id) + '">' + esc(label || "问 AI：为什么选这个") + '</button>';
+  }
   function isObjective(type) { return ["single", "multi", "judge", "fill"].indexOf(type) >= 0; }
   function recordAnswer(q, ok, roundNo) {
     const p = state.progress[q.id] || { attempts: 0, correct: 0 };
@@ -860,6 +888,98 @@
       r.skipped[q.id] = false;
     }
     save(true);
+  }
+
+  /* ---------------- 未完成练习保存 / 恢复 ---------------- */
+  function sessionStoreKey() { return STORE_KEY + ":session"; }
+  function clearSavedSession() {
+    try { localStorage.removeItem(sessionStoreKey()); } catch (e) { /* ignore */ }
+    clearTimeout(sessionSaveTimer);
+  }
+  function saveSession() {
+    if (!SESSION) return;
+    try {
+      if (SESSION.done || SESSION.mode === "termguess") {
+        localStorage.removeItem(sessionStoreKey());
+        return;
+      }
+      if (!SESSION.pausedAt) {
+        SESSION.elapsed = sessionSeconds();
+        SESSION.startedAt = Date.now();
+      }
+      localStorage.setItem(sessionStoreKey(), JSON.stringify(SESSION));
+    } catch (e) { /* storage may be full or unavailable */ }
+  }
+  function saveSessionSoon() {
+    clearTimeout(sessionSaveTimer);
+    sessionSaveTimer = setTimeout(saveSession, 120);
+  }
+  function pauseSessionClock() {
+    if (!SESSION || SESSION.done || SESSION.pausedAt) return;
+    SESSION.elapsed = sessionSeconds();
+    SESSION.pausedAt = Date.now();
+  }
+  function resumeSessionClock() {
+    if (!SESSION || SESSION.done || !SESSION.pausedAt) return;
+    SESSION.startedAt = Date.now();
+    SESSION.pausedAt = 0;
+  }
+  function loadSavedSession() {
+    if (SESSION) return SESSION;
+    try {
+      const raw = localStorage.getItem(sessionStoreKey());
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      if (!s || !Array.isArray(s.ids) || !s.ids.length || s.done || s.mode === "termguess") {
+        clearSavedSession();
+        return null;
+      }
+      const ids = s.ids.filter(function (id) { return ITEM_BY_ID.has(id); });
+      if (!ids.length) { clearSavedSession(); return null; }
+      const currentId = s.ids[s.index];
+      let idx = ids.indexOf(currentId);
+      if (idx < 0) idx = Math.min(Math.max(0, Number(s.index) || 0), ids.length - 1);
+      s.ids = ids;
+      s.index = idx;
+      s.answers = (s.answers && typeof s.answers === "object") ? s.answers : {};
+      s.draft = (s.draft && typeof s.draft === "object") ? s.draft : { selected: [], value: "" };
+      if (!Array.isArray(s.draft.selected)) s.draft.selected = [];
+      s.revealed = !!s.revealed;
+      s.correct = Number(s.correct) || 0;
+      s.total = Number(s.total) || 0;
+      s.skipped = Number(s.skipped) || 0;
+      s.elapsed = Math.max(0, Number(s.elapsed) || 0);
+      s.startedAt = Date.now();
+      s.pausedAt = 0;
+      s.endedAt = 0;
+      s.done = false;
+      SESSION = s;
+      /* 已记录在本次练习里的错题，若错题本因旧版本异常没写入，这里补回。 */
+      let repair = false;
+      Object.keys(s.answers).forEach(function (id) {
+        const a = s.answers[id];
+        const q = ITEM_BY_ID.get(id);
+        if (q && a && a.ok === false && !q.ephemeral && state && !state.wrong[id]) {
+          state.wrong[id] = { at: Date.now() };
+          repair = true;
+        }
+      });
+      if (repair && state) save(true);
+      saveSession();
+      return SESSION;
+    } catch (e) {
+      clearSavedSession();
+      return null;
+    }
+  }
+  function savedSessionSummary(sub) {
+    try {
+      const raw = localStorage.getItem("studyhub:v1:" + sub.id + ":session");
+      if (!raw) return null;
+      const s = JSON.parse(raw);
+      if (!s || !Array.isArray(s.ids) || !s.ids.length || s.done) return null;
+      return { current: Math.max(1, Number(s.index || 0) + 1), total: s.ids.length, mode: s.mode || "", title: s.title || "刷题" };
+    } catch (e) { return null; }
   }
 
   /* ---------------- 路由 / 导航 ---------------- */
@@ -934,6 +1054,7 @@
       }
       state = loadState();
       rebuildData();
+      loadSavedSession();
       applyTheme();
       return true;
     } catch (e) {
@@ -1041,6 +1162,7 @@
 
   /* ---------------- 首页 ---------------- */
   function renderHome() {
+    const savedSession = savedSessionSummary(ACTIVE_SUBJECT);
     const st = overallStats(), cnt = examCountdown();
     const src = sourceItems();
     const target = Number(state.settings.target) || Number(DATA.meta.target) || 60;
@@ -1060,6 +1182,14 @@
       '<button class="btn" type="button" data-action="nav" data-path="wrong">错题本</button>' +
       '</div>' +
       '</section>';
+
+    if (hasBank && savedSession && savedSession.mode !== "termguess") {
+      h += '<button class="card resume-card" type="button" data-action="resume-session">' +
+        '<span class="resume-kicker">继续上次</span>' +
+        '<span class="resume-title">' + esc(savedSession.title || "刷题") + '</span>' +
+        '<span class="resume-meta">第 ' + savedSession.current + ' / ' + savedSession.total + ' 题</span>' +
+        '</button>';
+    }
 
     if (hasBank) {
       const plan = readPlan();
@@ -1120,6 +1250,7 @@
     return renderPracticeMenu();
   }
   function renderPracticeMenu() {
+    const savedSession = savedSessionSummary(ACTIVE_SUBJECT);
     const f = ui.filter;
     const all = sourceItems();
     const counts = {};
@@ -1130,6 +1261,12 @@
     if (!all.length) {
       h += '<div class="notice warn">还没有题库，请先导入学习资料。</div>';
     } else {
+      if (savedSession) {
+        h += '<button class="card resume-card" type="button" data-action="resume-session">' +
+          '<span class="resume-kicker">继续上次</span>' +
+          '<span class="resume-title">' + esc(savedSession.title || "刷题") + '</span>' +
+          '<span class="resume-meta">第 ' + savedSession.current + ' / ' + savedSession.total + ' 题</span></button>';
+      }
       h += '<div class="card read-entry"><div><b>看题背答案</b></div><button class="btn primary" type="button" data-action="start-read">开始</button></div>';
       h += '<div class="section-head"><h2>考前模式</h2></div>';
       h += '<div class="mode-grid">' +
@@ -1291,22 +1428,29 @@
     go("quiz");
   }
   function newSession(ids, mode, title, round) {
+    clearSavedSession();
     return {
       ids: ids.slice(), index: 0, mode: mode, title: title, round: round || null,
       answers: {}, draft: { selected: [], value: "" }, revealed: false, startedAt: Date.now(), endedAt: 0,
-      correct: 0, total: 0, done: false, skipped: 0
+      elapsed: 0, pausedAt: 0, correct: 0, total: 0, done: false, skipped: 0
     };
   }
   function sessionSeconds() {
     if (!SESSION) return 0;
+    const base = Math.max(0, Number(SESSION.elapsed) || 0);
+    if (SESSION.pausedAt) return base;
     const end = SESSION.endedAt || Date.now();
-    return Math.max(0, Math.floor((end - SESSION.startedAt) / 1000));
+    return Math.max(0, base + Math.floor((end - SESSION.startedAt) / 1000));
   }
   function finishSession() {
     if (!SESSION) return;
     if (!SESSION.done) {
+      SESSION.elapsed = sessionSeconds();
+      SESSION.startedAt = Date.now();
+      SESSION.endedAt = SESSION.startedAt;
+      SESSION.pausedAt = 0;
       SESSION.done = true;
-      SESSION.endedAt = Date.now();
+      clearSavedSession();
     }
   }
   function quizStatusHTML(total) {
@@ -1324,6 +1468,7 @@
     if (SESSION.done) return renderReadResult();
     const q = currentItem();
     if (!q) { finishSession(); return renderReadResult(); }
+    const why = usefulExplanation(q);
     const total = SESSION.ids.length;
     const hot = hotTermsFor(q);
     const keyText = str(q.topic || q.chapter || "");
@@ -1361,6 +1506,8 @@
     else main = str(q.ans) || "（参考答案待补充）";
     h += '<div class="read-answer"><div class="ra-label">' + (isObjective(q.type) ? "正确答案" : "参考答案") + '</div><div class="ra-text ' + (str(main).length > 28 ? "long" : "") + '">' + esc(main) + '</div>' + (detail ? '<div class="ra-detail">' + esc(detail) + '</div>' : '') + '</div>';
     if (focusText) h += '<div class="read-key"><span class="rk-label">重点</span><span class="read-key-text">' + esc(focusText) + '</span></div>';
+    if (why) h += '<div class="read-why"><b>解析</b>' + annotate(why) + '</div>';
+    h += '<div class="read-ai">' + aiButton(q, "问 AI：这题怎么理解") + '</div>';
     h += '<div class="read-actions"><button class="btn bad" type="button" data-action="read-again">再记一次</button><button class="btn primary" type="button" data-action="read-know">记住了</button></div>';
     h += '</div>';
     h += '</div>';
@@ -1381,11 +1528,13 @@
   }
   function renderQuiz() {
     if (!SESSION) return renderPracticeMenu();
+    saveSession();
     if (SESSION.mode === "read") return renderReadQuiz();
     if (SESSION.done) return renderQuizResult();
     const qid = SESSION.ids[SESSION.index];
     const q = ITEM_BY_ID.get(qid);
-    if (!q) { SESSION.done = true; return renderQuizResult(); }
+    if (!q) { finishSession(); return renderQuizResult(); }
+    const why = usefulExplanation(q);
     const a = SESSION.answers[qid] || null;
     const answered = !!a;
     const revealed = answered || SESSION.revealed;
@@ -1440,9 +1589,10 @@
       h += '<div class="feedback ' + (answered ? (a.ok ? "good" : "bad") : "") + '">';
       h += '<div class="fb-title">' + (answered ? (a.ok ? "答对了" : "答错了") : "参考答案") + '</div>';
       h += '<div class="fb-line"><b>答案：</b>' + esc(correctAnswerText(q)) + '</div>';
-      if (q.explanation) h += '<div class="fb-explain"><b>通俗解析：</b>' + annotate(q.explanation) + '</div>';
+      if (why) h += '<div class="fb-explain"><b>解析：</b>' + annotate(why) + '</div>';
       if (q.points && q.points.length) h += '<div class="fb-explain"><b>给分点：</b><ul class="points">' + q.points.map(function (p) { return '<li>' + annotate(p) + '</li>'; }).join("") + '</ul></div>';
       h += keywordHTML(q);
+      h += '<div class="fb-ai">' + aiButton(q, (answered && a && a.ok === false) ? "问 AI：我为什么选错" : "问 AI：为什么选这个") + '</div>';
       h += '</div>';
     }
     h += '</div>';
@@ -1512,6 +1662,19 @@
     render();
   }
   function exitQuiz() {
+    if (SESSION && !SESSION.done) {
+      const q = currentItem();
+      if (q && SESSION.answers[q.id]) {
+        if (SESSION.index + 1 < SESSION.ids.length) {
+          SESSION.index++;
+          SESSION.revealed = false;
+          SESSION.draft = { selected: [], value: "" };
+        } else {
+          finishSession();
+        }
+      }
+      if (SESSION && !SESSION.done) saveSession();
+    }
     SESSION = null;
     go("home");
   }
@@ -1540,7 +1703,8 @@
     if (wrongs.length) {
       h += '<div class="section-head"><h2>本次错题</h2></div><div class="wrong-list">';
       wrongs.forEach(function (x) {
-        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(x.q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div><div class="wi-why">' + annotate(x.q.explanation || "（暂无解析）") + '</div>' + keywordHTML(x.q) + '</div>';
+        const why = usefulExplanation(x.q);
+        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(x.q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
       });
       h += '</div>';
     }
@@ -1836,10 +2000,11 @@
     } else {
       h += '<div class="btn-row"><button class="btn primary" type="button" data-action="start-wrong">复习 ' + Math.min(list.length, BATCH_SIZE) + ' 道错题</button><button class="btn" type="button" data-action="nav" data-path="stats">看统计</button></div>';
       list.forEach(function (q) {
+        const why = usefulExplanation(q);
         h += '<div class="wrong-item">' +
           '<div class="wi-stem">' + annotate(q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(q)) + '</div>' +
-          '<div class="wi-why">' + annotate(q.explanation || "（暂无解析）") + '</div>' +
-          '<div class="btn-row" style="margin-top:9px"><button class="btn tiny-btn" type="button" data-action="remove-wrong" data-id="' + escAttr(q.id) + '">移出错题本</button></div></div>';
+          (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') +
+          '<div class="btn-row" style="margin-top:9px">' + aiButton(q, "问 AI：为什么选这个") + '<button class="btn tiny-btn" type="button" data-action="remove-wrong" data-id="' + escAttr(q.id) + '">移出错题本</button></div></div>';
       });
     }
     h += '</div>';
@@ -1923,6 +2088,7 @@
         const q = ITEM_BY_ID.get(qid);
         if (!q) return;
         const a = mockAnswer(qid);
+        const why = usefulExplanation(q);
         const objective = isObjective(q.type);
         const ok = objective ? checkObjective(q, a.selected, a.value) : null;
         const maxEach = mockScoreFor(sec, q);
@@ -1954,7 +2120,8 @@
             h += '<div class="self-row"><button class="btn bad" type="button" data-action="mock-self" data-qid="' + escAttr(qid) + '" data-score="0">0 分</button><button class="btn" type="button" data-action="mock-self" data-qid="' + escAttr(qid) + '" data-score="' + (maxEach / 2) + '">' + (maxEach / 2) + ' 分</button><button class="btn primary" type="button" data-action="mock-self" data-qid="' + escAttr(qid) + '" data-score="' + maxEach + '">' + maxEach + ' 分</button></div>';
           }
         }
-        if (reveal && q.explanation) h += '<div class="feedback" style="margin-top:9px"><div class="fb-explain" style="border:0;padding:0;margin:0"><b>解析：</b>' + annotate(q.explanation) + '</div></div>';
+        if (reveal && why) h += '<div class="feedback" style="margin-top:9px"><div class="fb-explain" style="border:0;padding:0;margin:0"><b>解析：</b>' + annotate(why) + '</div></div>';
+        if (reveal) h += '<div class="fb-ai">' + aiButton(q, objective && a.selected.length ? "问 AI：我为什么选错 / 为什么选这个" : "问 AI：帮我理解这道题") + '</div>';
         h += '</div>';
       });
     });
@@ -1971,7 +2138,8 @@
     if (r.wrongList.length) {
       h += '<div class="section-head"><h2>错题回顾</h2></div><div class="wrong-list">';
       r.wrongList.forEach(function (x) {
-        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(x.q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div><div class="wi-why">' + annotate(x.q.explanation || "（暂无解析）") + '</div>' + keywordHTML(x.q) + '</div>';
+        const why = usefulExplanation(x.q);
+        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(x.q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
       });
       h += '</div>';
     }
@@ -2185,6 +2353,15 @@
       '<label class="field"><span>外观</span><select id="setTheme"><option value="light" ' + (s.theme === "light" ? "selected" : "") + '>浅色</option><option value="dark" ' + (s.theme === "dark" ? "selected" : "") + '>深色</option><option value="auto" ' + (s.theme === "auto" ? "selected" : "") + '>跟随系统</option></select></label>' +
       '</div>' +
       '<button class="btn primary block" style="margin-top:12px" type="button" data-action="save-settings">保存设置</button></div>';
+    const ai = loadAIConfig();
+    h += '<div class="card" style="margin-top:12px">' +
+      '<div class="section-head"><h2>问 AI</h2></div>' +
+      '<div class="form-grid">' +
+      '<label class="field field-full"><span>API 地址</span><input id="aiEndpoint" type="url" value="' + escAttr(ai.endpoint) + '" placeholder="' + escAttr(AI_DEFAULT.endpoint) + '"></label>' +
+      '<label class="field"><span>模型</span><input id="aiModel" type="text" value="' + escAttr(ai.model) + '" placeholder="' + escAttr(AI_DEFAULT.model) + '"></label>' +
+      '<label class="field"><span>API Key</span><input id="aiKey" type="password" value="' + escAttr(ai.key) + '" placeholder="sk-..." autocomplete="off"></label>' +
+      '</div>' +
+      '<div class="btn-row" style="margin-top:12px"><button class="btn primary" type="button" data-action="save-ai">保存 AI 设置</button><button class="btn" type="button" data-action="test-ai">测试连接</button></div></div>';
     h += '</div>';
     return h;
   }
@@ -2198,6 +2375,148 @@
     state.settings.dailyQuestions = clamp(Number(d && d.value) || 20, 1, 500);
     state.settings.theme = th ? th.value : "light";
     save(true); applyTheme(); render(); toast("设置已保存");
+  }
+  /* ---------------- 问 AI ---------------- */
+  function loadAIConfig() {
+    try {
+      const raw = JSON.parse(localStorage.getItem(AI_STORE_KEY) || "{}");
+      return Object.assign({}, AI_DEFAULT, raw && typeof raw === "object" ? raw : {});
+    } catch (e) { return Object.assign({}, AI_DEFAULT); }
+  }
+  function saveAIConfig(cfg) {
+    try {
+      localStorage.setItem(AI_STORE_KEY, JSON.stringify({
+        endpoint: str(cfg.endpoint || AI_DEFAULT.endpoint).trim() || AI_DEFAULT.endpoint,
+        model: str(cfg.model || AI_DEFAULT.model).trim() || AI_DEFAULT.model,
+        key: str(cfg.key || "").trim()
+      }));
+    } catch (e) { toast("AI 设置保存失败：本地存储不可用"); }
+  }
+  function aiFormConfig() {
+    const ep = document.getElementById("aiEndpoint");
+    const md = document.getElementById("aiModel");
+    const ky = document.getElementById("aiKey");
+    return {
+      endpoint: str(ep && ep.value || AI_DEFAULT.endpoint).trim() || AI_DEFAULT.endpoint,
+      model: str(md && md.value || AI_DEFAULT.model).trim() || AI_DEFAULT.model,
+      key: str(ky && ky.value || "").trim()
+    };
+  }
+  function selectedForAI(qid) {
+    if (SESSION && SESSION.answers && SESSION.answers[qid]) return SESSION.answers[qid].selected || [];
+    if (MSESSION && MSESSION.answers && MSESSION.answers[qid]) return MSESSION.answers[qid].selected || [];
+    return [];
+  }
+  function aiPrompt(q) {
+    const lines = ["题目：" + str(q.stem)];
+    if (q.material) lines.push("材料：" + str(q.material));
+    if (arr(q.options).length) lines.push("选项：\n" + q.options.map(function (o, i) { return String.fromCharCode(65 + i) + ". " + o; }).join("\n"));
+    lines.push("正确答案：" + correctAnswerText(q));
+    const sel = selectedForAI(q.id);
+    if (sel.length) lines.push("我的选择：" + sel.join("、"));
+    const wasWrong = !sel.length && state && state.wrong && state.wrong[q.id];
+    if (wasWrong) lines.push("我之前做错过这道题，但记不清当时选了哪个选项。");
+    const wrong = sel.length && !checkObjective(q, sel, "");
+    if (q.type === "fill" || q.type === "term" || q.type === "short" || q.type === "material") {
+      lines.push("请用通俗易懂的话解释：为什么参考答案这样说？如果我是初学者，最容易卡住的地方是什么？");
+    } else if (wrong) {
+      lines.push("请用通俗易懂的话解释：我为什么选错了，错在哪里，正确选项为什么对。不要复述题干，要讲清关键概念和其他选项为什么不对。");
+    } else if (wasWrong) {
+      lines.push("请用通俗易懂的话解释：这道题的正确答案为什么对？我可能把哪个时间、人物、概念或选项弄混了，怎么避免再错？不要复述题干。");
+    } else {
+      lines.push("请用通俗易懂的话解释：为什么选这个答案？不要复述题干，要讲清关键概念和其他选项为什么不对。");
+    }
+    lines.push("控制在 180 字左右，像老师给同学讲题一样具体。");
+    return lines.join("\n\n");
+  }
+  function requestAI(cfg, messages, signal) {
+    return fetch(cfg.endpoint, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + cfg.key },
+      body: JSON.stringify({ model: cfg.model, messages: messages, temperature: 0.2, stream: false }),
+      signal: signal
+    }).then(function (r) {
+      return r.json().catch(function () { return {}; }).then(function (data) {
+        if (!r.ok) {
+          const d = data && data.error && data.error.message;
+          throw new Error(d || ("接口返回 HTTP " + r.status));
+        }
+        const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+        if (!text) throw new Error("接口没有返回内容");
+        return String(text).trim();
+      });
+    });
+  }
+  function closeAISheet() {
+    aiSeq++;
+    if (aiAbort) { try { aiAbort.abort(); } catch (e) { /* ignore */ } aiAbort = null; }
+    aiContext = null;
+    const el = document.getElementById("aiSheet");
+    if (el) el.hidden = true;
+  }
+  function openAISheet(qid) {
+    const q = ITEM_BY_ID.get(qid);
+    if (!q) { toast("找不到这道题"); return; }
+    if (aiAbort) { try { aiAbort.abort(); } catch (e) { /* ignore */ } aiAbort = null; }
+    aiContext = { qid: qid, seq: ++aiSeq };
+    const sheet = document.getElementById("aiSheet");
+    const body = document.getElementById("aiSheetBody");
+    const actions = document.getElementById("aiSheetActions");
+    if (!sheet || !body || !actions) return;
+    sheet.hidden = false;
+    body.textContent = "";
+    actions.innerHTML = "";
+    const cfg = loadAIConfig();
+    if (!cfg.key) {
+      body.innerHTML = '<p>先在「设置 → 问 AI」填写 API Key，保存后就能直接问。</p>';
+      actions.innerHTML = '<button class="btn primary" type="button" data-action="ai-settings">去设置</button>';
+      return;
+    }
+    body.innerHTML = '<span class="ai-loading">正在思考…</span>';
+    const seq = aiContext.seq;
+    const controller = window.AbortController ? new AbortController() : null;
+    aiAbort = controller;
+    const timer = setTimeout(function () { if (controller) controller.abort(); }, 60000);
+    requestAI(cfg, [
+      { role: "system", content: "你是一位耐心、严谨的辅导老师，擅长把题目讲得通俗易懂。只解释题目本身，不编造课外事实，不说空话。" },
+      { role: "user", content: aiPrompt(q) }
+    ], controller ? controller.signal : undefined).then(function (text) {
+      clearTimeout(timer);
+      if (!aiContext || aiContext.seq !== seq) return;
+      body.textContent = text;
+      actions.innerHTML = '<button class="btn" type="button" data-action="ai-retry">再问一次</button>';
+    }).catch(function (err) {
+      clearTimeout(timer);
+      if (!aiContext || aiContext.seq !== seq) return;
+      body.textContent = "请求失败：" + (err && err.name === "AbortError" ? "连接超时" : (err && err.message ? err.message : "请检查 API 设置"));
+      actions.innerHTML = '<button class="btn" type="button" data-action="ai-retry">重试</button>';
+    });
+  }
+  function saveAISettings() {
+    const cfg = aiFormConfig();
+    if (!/^https?:\/\//i.test(cfg.endpoint)) { toast("API 地址需要以 https:// 开头"); return; }
+    saveAIConfig(cfg);
+    render();
+    toast("AI 设置已保存");
+  }
+  function testAIConnection() {
+    const cfg = aiFormConfig();
+    if (!/^https?:\/\//i.test(cfg.endpoint)) { toast("API 地址需要以 https:// 开头"); return; }
+    if (!cfg.key) { toast("先填写 API Key"); return; }
+    saveAIConfig(cfg);
+    const controller = window.AbortController ? new AbortController() : null;
+    const timer = setTimeout(function () { if (controller) controller.abort(); }, 30000);
+    toast("正在测试连接…");
+    requestAI(cfg, [
+      { role: "system", content: "只回复“连接正常”。" },
+      { role: "user", content: "测试连接" }
+    ], controller ? controller.signal : undefined).then(function (text) {
+      clearTimeout(timer);
+      toast("连接成功：" + text.slice(0, 30));
+    }).catch(function (err) {
+      clearTimeout(timer);
+      toast("连接失败：" + (err && err.name === "AbortError" ? "连接超时" : (err && err.message ? err.message : "请检查设置")));
+    });
   }
   function renderSources() {
     let h = '<div class="page">' + topbar("资料与来源");
@@ -2283,8 +2602,9 @@
       case "self": selfScore(actEl.getAttribute("data-ok") === "1"); break;
       case "exit-quiz": exitQuiz(); break;
       case "start-round": startRound(actEl.getAttribute("data-round")); break;
-      case "session-home": SESSION = null; go("home"); break;
-      case "session-rounds": SESSION = null; go("rounds"); break;
+      case "session-home": SESSION = null; clearSavedSession(); go("home"); break;
+      case "session-rounds": SESSION = null; clearSavedSession(); go("rounds"); break;
+      case "resume-session": if (!SESSION) loadSavedSession(); if (SESSION) go("quiz"); break;
       case "session-again": sessionAgain(); break;
       case "start-wrong": startWrong(); break;
       case "remove-wrong": removeWrong(actEl.getAttribute("data-id")); break;
@@ -2310,8 +2630,13 @@
       case "import-pack": { const f = document.getElementById("filePack"); if (f) { f.value = ""; f.click(); } break; }
       case "download-template": download("studyhub-pack-template.json", JSON.stringify(makeTemplate(), null, 2)); toast("模板已下载"); break;
       case "save-now": save(); break;
-      case "clear-data": if (window.confirm("清空本机学习进度、错题、导入包和设置？题库文件不受影响。")) { localStorage.removeItem(STORE_KEY); state = defaultState(); SESSION = null; MSESSION = null; rebuildData(); applyTheme(); render(); toast("本机学习数据已清空"); } break;
+      case "clear-data": if (window.confirm("清空本机学习进度、错题、导入包和设置？题库文件不受影响。")) { localStorage.removeItem(STORE_KEY); clearSavedSession(); state = defaultState(); SESSION = null; MSESSION = null; rebuildData(); applyTheme(); render(); toast("本机学习数据已清空"); } break;
       case "save-settings": saveSettings(); break;
+      case "ask-ai": openAISheet(actEl.getAttribute("data-qid") || ""); break;
+      case "ai-retry": if (aiContext && aiContext.qid) openAISheet(aiContext.qid); break;
+      case "ai-settings": closeAISheet(); go("settings"); break;
+      case "save-ai": saveAISettings(); break;
+      case "test-ai": testAIConnection(); break;
       default: break;
     }
   }
@@ -2340,7 +2665,7 @@
   function handleInput(e) {
     const t = e.target;
     if (t.id === "termSearch") { ui.termSearch = t.value; renderTermListOnly(); return; }
-    if (t.id === "fillInput" && SESSION) { SESSION.draft.value = t.value; return; }
+    if (t.id === "fillInput" && SESSION) { SESSION.draft.value = t.value; saveSessionSoon(); return; }
     if (t.getAttribute && t.getAttribute("data-mock-fill") && MSESSION) {
       const qid = t.getAttribute("data-mock-fill"); mockAnswer(qid).value = t.value; return;
     }
@@ -2356,7 +2681,10 @@
     if (t.getAttribute && t.getAttribute("data-action") === "shuffle-toggle") { ui.shuffle = t.checked; return; }
   }
   function handleKeydown(e) {
-    if (e.key === "Escape") closeTerm();
+    if (e.key !== "Escape") return;
+    const ai = document.getElementById("aiSheet");
+    if (ai && !ai.hidden) { closeAISheet(); return; }
+    closeTerm();
   }
   function bindEvents() {
     document.addEventListener("click", handleClick);
@@ -2367,16 +2695,26 @@
     if (tb) tb.addEventListener("click", function (e) { if (e.target === tb) closeTerm(); });
     const close = document.getElementById("termSheetClose");
     if (close) close.addEventListener("click", closeTerm);
+    const aiSheet = document.getElementById("aiSheet");
+    if (aiSheet) aiSheet.addEventListener("click", function (e) { if (e.target === aiSheet) closeAISheet(); });
+    const aiClose = document.getElementById("aiSheetClose");
+    if (aiClose) aiClose.addEventListener("click", closeAISheet);
     const fb = document.getElementById("fileBackup");
     if (fb) fb.addEventListener("change", function () { if (fb.files && fb.files[0]) importBackupFile(fb.files[0]); });
     const fp = document.getElementById("filePack");
     if (fp) fp.addEventListener("change", function () { if (fp.files && fp.files[0]) importPackFile(fp.files[0]); });
     window.addEventListener("hashchange", render);
     document.addEventListener("visibilitychange", function () {
-      if (document.visibilityState === "hidden") flushVisibleTime();
-      else lastActiveAt = Date.now();
+      if (document.visibilityState === "hidden") {
+        flushVisibleTime();
+        pauseSessionClock();
+        saveSession();
+      } else {
+        lastActiveAt = Date.now();
+        resumeSessionClock();
+      }
     });
-    window.addEventListener("pagehide", flushVisibleTime);
+    window.addEventListener("pagehide", function () { flushVisibleTime(); saveSession(); });
     setInterval(function () {
       if (document.visibilityState !== "hidden") {
         const now = Date.now();
@@ -2417,6 +2755,8 @@
     getStore: function () { return { key: STORE_KEY, legacyKey: LEGACY_KEY, subject: ACTIVE_SUBJECT && ACTIVE_SUBJECT.id }; },
     getState: function () { return JSON.parse(JSON.stringify(state)); },
     getData: function () { return DATA; },
+    getUsefulExplanation: function (id) { const q = ITEM_BY_ID.get(id); return q ? usefulExplanation(q) : ""; },
+    getAIPrompt: function (id) { const q = ITEM_BY_ID.get(id); return q ? aiPrompt(q) : ""; },
     getSession: function () { return SESSION ? JSON.parse(JSON.stringify({ ids: SESSION.ids, index: SESSION.index, mode: SESSION.mode, round: SESSION.round, done: SESSION.done, total: SESSION.total, correct: SESSION.correct })) : null; },
     getKeywords: function (id) { const q = DATA.items.find(function (x) { return x.id === id; }); return q ? termsForQuestion(q).map(function (x) { return { id: x.term.id, name: x.term.name, fallback: x.fallback, category: x.term.category }; }) : []; },
     getMSession: function () { return MSESSION ? JSON.parse(JSON.stringify({ phase: MSESSION.phase, result: MSESSION.result })) : null; },

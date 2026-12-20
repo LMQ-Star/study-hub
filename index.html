@@ -35,6 +35,17 @@
     </div>
   </div>
 
+  <div id="aiSheet" class="sheet-backdrop" hidden>
+    <div class="sheet-card ai-sheet-card" role="dialog" aria-modal="true" aria-labelledby="aiSheetTitle">
+      <div class="sheet-head">
+        <b id="aiSheetTitle">问 AI</b>
+        <button id="aiSheetClose" class="sheet-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <div id="aiSheetBody" class="sheet-body ai-body"></div>
+      <div id="aiSheetActions" class="btn-row ai-actions"></div>
+    </div>
+  </div>
+
   <input id="fileBackup" type="file" accept="application/json,.json" hidden>
   <input id="filePack" type="file" accept="application/json,.json" hidden>
   <div id="toast" role="status" aria-live="polite"></div>
