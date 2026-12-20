@@ -53,7 +53,9 @@
   let aiContext = null;
   let aiAbort = null;
   const AI_STORE_KEY = "studyhub:v1:ai";
-  const AI_DEFAULT = { endpoint: "https://api.deepseek.com/chat/completions", model: "deepseek-chat", key: "" };
+  const AI_DEFAULT = { endpoint: "https://6432151ff2153197-49-93-87-137.serveousercontent.com/v1/chat/completions", model: "opencode-zen/deepseek-v4.1-flash-free", key: "" };
+  const AI_LEGACY_ENDPOINT = "https://api.deepseek.com/chat/completions";
+  const AI_LOCAL_ENDPOINT = "http://127.0.0.1:8899/v1/chat/completions";
   let ui = {
     filter: { type: "", period: "", chapter: "", topic: "", source: "" },
     shuffle: false,
@@ -2359,9 +2361,9 @@
       '<div class="form-grid">' +
       '<label class="field field-full"><span>API 地址</span><input id="aiEndpoint" type="url" value="' + escAttr(ai.endpoint) + '" placeholder="' + escAttr(AI_DEFAULT.endpoint) + '"></label>' +
       '<label class="field"><span>模型</span><input id="aiModel" type="text" value="' + escAttr(ai.model) + '" placeholder="' + escAttr(AI_DEFAULT.model) + '"></label>' +
-      '<label class="field"><span>API Key</span><input id="aiKey" type="password" value="' + escAttr(ai.key) + '" placeholder="sk-..." autocomplete="off"></label>' +
+      '<label class="field"><span>API Key（可留空）</span><input id="aiKey" type="password" value="' + escAttr(ai.key) + '" placeholder="sk-..." autocomplete="off"></label>' +
       '</div>' +
-      '<div class="btn-row" style="margin-top:12px"><button class="btn primary" type="button" data-action="save-ai">保存 AI 设置</button><button class="btn" type="button" data-action="test-ai">测试连接</button></div></div>';
+      '<div class="btn-row" style="margin-top:12px"><button class="btn primary" type="button" data-action="save-ai">保存 AI 设置</button><button class="btn" type="button" data-action="test-ai">测试连接</button><button class="btn" type="button" data-action="free-ai">免费默认</button></div></div>';
     h += '</div>';
     return h;
   }
@@ -2380,7 +2382,10 @@
   function loadAIConfig() {
     try {
       const raw = JSON.parse(localStorage.getItem(AI_STORE_KEY) || "{}");
-      return Object.assign({}, AI_DEFAULT, raw && typeof raw === "object" ? raw : {});
+      const saved = raw && typeof raw === "object" ? raw : {};
+      const oldDefault = str(saved.endpoint).trim().replace(/\/+$/, "") === AI_LEGACY_ENDPOINT && str(saved.model).trim() === "deepseek-chat" && !str(saved.key).trim();
+      if (oldDefault) return Object.assign({}, AI_DEFAULT);
+      return Object.assign({}, AI_DEFAULT, saved);
     } catch (e) { return Object.assign({}, AI_DEFAULT); }
   }
   function saveAIConfig(cfg) {
@@ -2430,21 +2435,35 @@
     return lines.join("\n\n");
   }
   function requestAI(cfg, messages, signal) {
-    return fetch(cfg.endpoint, {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "Authorization": "Bearer " + cfg.key },
-      body: JSON.stringify({ model: cfg.model, messages: messages, temperature: 0.2, stream: false }),
-      signal: signal
-    }).then(function (r) {
-      return r.json().catch(function () { return {}; }).then(function (data) {
-        if (!r.ok) {
-          const d = data && data.error && data.error.message;
-          throw new Error(d || ("接口返回 HTTP " + r.status));
-        }
-        const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-        if (!text) throw new Error("接口没有返回内容");
-        return String(text).trim();
+    function call(endpoint) {
+      return fetch(endpoint, {
+        method: "POST",
+        headers: cfg.key ? { "Content-Type": "application/json", "Authorization": "Bearer " + cfg.key } : { "Content-Type": "application/json" },
+        body: JSON.stringify({ model: cfg.model, messages: messages, temperature: 0.2, stream: false }),
+        signal: signal
+      }).then(function (r) {
+        return r.json().catch(function () { return {}; }).then(function (data) {
+          if (!r.ok) {
+            const d = data && data.error && data.error.message;
+            const err = new Error(d || ("接口返回 HTTP " + r.status));
+            err.status = r.status;
+            throw err;
+          }
+          const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+          if (!text) throw new Error("接口没有返回内容");
+          return String(text).trim();
+        });
+      }).catch(function (err) {
+        if (err && !err.status && /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(String(err.message || ""))) err.network = true;
+        throw err;
       });
+    }
+    return call(cfg.endpoint).catch(function (err) {
+      if (signal && signal.aborted) throw err;
+      const retryable = err && (err.network || err.status === 502 || err.status === 503 || err.status === 504);
+      const endpoint = str(cfg.endpoint);
+      if (!retryable || endpoint === AI_LOCAL_ENDPOINT) throw err;
+      return call(AI_LOCAL_ENDPOINT).catch(function () { throw err; });
     });
   }
   function closeAISheet() {
@@ -2467,11 +2486,6 @@
     body.textContent = "";
     actions.innerHTML = "";
     const cfg = loadAIConfig();
-    if (!cfg.key) {
-      body.innerHTML = '<p>先在「设置 → 问 AI」填写 API Key，保存后就能直接问。</p>';
-      actions.innerHTML = '<button class="btn primary" type="button" data-action="ai-settings">去设置</button>';
-      return;
-    }
     body.innerHTML = '<span class="ai-loading">正在思考…</span>';
     const seq = aiContext.seq;
     const controller = window.AbortController ? new AbortController() : null;
@@ -2488,21 +2502,20 @@
     }).catch(function (err) {
       clearTimeout(timer);
       if (!aiContext || aiContext.seq !== seq) return;
-      body.textContent = "请求失败：" + (err && err.name === "AbortError" ? "连接超时" : (err && err.message ? err.message : "请检查 API 设置"));
-      actions.innerHTML = '<button class="btn" type="button" data-action="ai-retry">重试</button>';
+      body.textContent = "请求失败：" + (err && err.name === "AbortError" ? "连接超时" : (err && err.network ? "暂时连不上 AI 服务（免费通道可能离线）" : (err && err.message ? err.message : "请检查 API 设置")));
+      actions.innerHTML = '<button class="btn" type="button" data-action="ai-retry">重试</button><button class="btn" type="button" data-action="ai-settings">设置</button>';
     });
   }
   function saveAISettings() {
     const cfg = aiFormConfig();
-    if (!/^https?:\/\//i.test(cfg.endpoint)) { toast("API 地址需要以 https:// 开头"); return; }
+    if (!/^https?:\/\//i.test(cfg.endpoint)) { toast("API 地址需要以 http:// 或 https:// 开头"); return; }
     saveAIConfig(cfg);
     render();
     toast("AI 设置已保存");
   }
   function testAIConnection() {
     const cfg = aiFormConfig();
-    if (!/^https?:\/\//i.test(cfg.endpoint)) { toast("API 地址需要以 https:// 开头"); return; }
-    if (!cfg.key) { toast("先填写 API Key"); return; }
+    if (!/^https?:\/\//i.test(cfg.endpoint)) { toast("API 地址需要以 http:// 或 https:// 开头"); return; }
     saveAIConfig(cfg);
     const controller = window.AbortController ? new AbortController() : null;
     const timer = setTimeout(function () { if (controller) controller.abort(); }, 30000);
@@ -2637,6 +2650,7 @@
       case "ai-settings": closeAISheet(); go("settings"); break;
       case "save-ai": saveAISettings(); break;
       case "test-ai": testAIConnection(); break;
+      case "free-ai": saveAIConfig(AI_DEFAULT); render(); toast("已切回免费额度"); break;
       default: break;
     }
   }

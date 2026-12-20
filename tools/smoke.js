@@ -53,6 +53,11 @@ const server = http.createServer((req, res) => {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
 
+  await page.route("**/v1/chat/completions", (route) => route.fulfill({
+    status: 200,
+    headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+    body: JSON.stringify({ choices: [{ message: { content: "这是免费额度的测试讲解：先看时间点。" } }] })
+  }));
   await page.goto(base, { waitUntil: "networkidle" });
   await page.waitForSelector(".subject-card");
   assert.strictEqual(await page.locator(".subject-card").count(), 2, "two subjects");
@@ -87,7 +92,8 @@ const server = http.createServer((req, res) => {
   assert((await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-x-001"))).includes("共产党人"), "useful source-keyword explanation kept");
   await page.click('[data-action="ask-ai"]');
   await page.waitForSelector("#aiSheet:not([hidden])");
-  assert((await page.locator("#aiSheetBody").innerText()).includes("API Key"), "AI ask prompts for API key");
+  await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("免费额度的测试讲解"));
+  assert((await page.locator("#aiSheetBody").innerText()).includes("免费额度"), "AI default answer shown without key");
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
 
@@ -218,6 +224,12 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector("#aiEndpoint");
   assert.strictEqual(await page.locator('[data-action="save-ai"]').count(), 1, "AI settings form present");
   assert.strictEqual(await page.locator("#aiKey").getAttribute("type"), "password", "API key is masked");
+  await page.evaluate(() => { localStorage.removeItem("studyhub:v1:ai"); location.hash = "#/home?subject=anatomy"; });
+  await page.waitForSelector("#main .hero");
+  await page.evaluate(() => { location.hash = "#/settings?subject=anatomy"; });
+  await page.waitForSelector("#aiEndpoint");
+  assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), "https://6432151ff2153197-49-93-87-137.serveousercontent.com/v1/chat/completions", "free default endpoint");
+  assert.strictEqual(await page.locator("#aiModel").inputValue(), "opencode-zen/deepseek-v4.1-flash-free", "free default model");
   await page.screenshot({ path: path.join(OUT, "settings-ai.png"), fullPage: true });
   const overflowSettings = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflowSettings <= 1, "settings mobile overflow: " + overflowSettings);
