@@ -232,6 +232,13 @@ const server = http.createServer((req, res) => {
   await page.click('.option[data-key="A"]');
   await page.click('[data-action="submit"]');
   await page.waitForSelector('[data-action="ask-ai"]');
+  await page.waitForSelector(".q-card .ai-figure");
+  await page.waitForFunction(() => {
+    const img = document.querySelector(".q-card .ai-figure img");
+    return !!img && img.complete && img.naturalWidth > 0;
+  }, null, { timeout: 8000 });
+  assert((await page.locator(".q-card .ai-figure img").getAttribute("src")).startsWith("assets/ai-figures/"), "textbook figure shown on question card");
+  await page.screenshot({ path: path.join(OUT, "question-figure.png"), fullPage: true });
   await page.click('[data-action="ask-ai"]');
   await page.waitForFunction(() => {
     const b = document.getElementById("aiSheetBody");
@@ -242,12 +249,7 @@ const server = http.createServer((req, res) => {
   assert((await page.locator(".ai-sec-head").count()) >= 2, "AI structured section headers rendered");
   assert.strictEqual(await page.locator(".ai-opt-row.is-right").count(), 1, "AI correct option card rendered");
   assert.strictEqual(await page.locator(".ai-opt-row.is-wrong").count(), 1, "AI wrong option card rendered");
-  assert((await page.locator(".ai-figure").count()) >= 1, "AI textbook figure rendered");
-  await page.waitForFunction(() => {
-    const img = document.querySelector("#aiSheetBody .ai-figure img");
-    return !!img && img.complete && img.naturalWidth > 0;
-  }, null, { timeout: 8000 });
-  assert((await page.locator("#aiSheetBody .ai-figure img").getAttribute("src")).startsWith("assets/ai-figures/"), "AI figure uses local asset");
+  assert.strictEqual(await page.locator("#aiSheetBody .ai-figure").count(), 0, "textbook figure is not inside AI sheet");
   await page.screenshot({ path: path.join(OUT, "ai-sheet.png"), fullPage: true });
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');

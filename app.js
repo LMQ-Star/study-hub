@@ -1554,6 +1554,7 @@
     if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
     if (q.material) h += '<div class="read-material">' + esc(q.material).replace(/\n/g, "<br>") + '</div>';
     h += '<div class="read-stem serif">' + esc(q.stem).replace(/\n/g, "<br>") + '</div>';
+    h += renderAIFigures(q);
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
       const letters = answerLetters(q);
       h += '<div class="read-options">';
@@ -1626,6 +1627,7 @@
     if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
     if (q.material) h += '<div class="card2" style="margin-bottom:10px;font-size:14px;line-height:1.8">' + ((q.noAnnotate || !marked) ? esc(q.material).replace(/\n/g, "<br>") : annotate(q.material)) + '</div>';
     h += '<div class="q-stem serif">' + ((q.noAnnotate || !marked) ? esc(q.stem).replace(/\n/g, "<br>") : annotate(q.stem)) + '</div>';
+    h += renderAIFigures(q);
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
       h += '<div class="options">';
       q.options.forEach(function (opt, i) {
@@ -2754,8 +2756,6 @@
     const correctSet = q && isObjective(q.type) ? answerLetters(q) : [];
     let html = "";
     let list = [];
-    let figInserted = false;
-    let headingCount = 0;
     function inline(s) {
       return s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
     }
@@ -2809,11 +2809,6 @@
       heading = heading.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/u, "").trim();
       if (heading) {
         flushList();
-        if (!figInserted && headingCount >= 2) {
-          const figHtml = renderAIFigures(q);
-          if (figHtml) { html += figHtml; figInserted = true; }
-        }
-        headingCount++;
         if (rest && /^[（(].*(客观题|非客观题|小标题|字数|逐项写)/.test(rest)) rest = "";
         let icon = "💡", cls = "tip";
         if (/结论|答案|一句话/.test(heading)) { icon = "🎯"; cls = "concl"; }
@@ -2836,7 +2831,7 @@
       html += '<p class="ai-p">' + inline(line) + '</p>';
     });
     flushList();
-    return (html || '<p class="ai-p">' + inline(safe) + '</p>') + (figInserted ? "" : renderAIFigures(q));
+    return html || '<p class="ai-p">' + inline(safe) + '</p>';
   }
   function simpleHash(text) {
     let h = 5381;
