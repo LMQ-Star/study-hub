@@ -275,6 +275,19 @@ const server = http.createServer((req, res) => {
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.key), "studyhub:v1:anatomy", "anatomy store key");
   await page.screenshot({ path: path.join(OUT, "anatomy-home.png"), fullPage: true });
 
+  // 独立教材图库：按系统展示 57 张解剖教材图
+  await page.click('#main [data-path="gallery"]');
+  await page.waitForSelector(".gallery-grid .gallery-item");
+  const galleryText = await page.locator("#main").innerText();
+  assert(galleryText.includes("教材图库"), "gallery page title");
+  assert(galleryText.includes("57 张图"), "gallery lists all 57 anatomy figures");
+  assert.strictEqual(await page.locator(".gallery-item").count(), 57, "gallery item count");
+  await page.waitForFunction(() => {
+    const img = document.querySelector(".gallery-item img");
+    return !!img && img.complete && img.naturalWidth > 0;
+  }, null, { timeout: 8000 });
+  await page.screenshot({ path: path.join(OUT, "textbook-gallery.png"), fullPage: false });
+
   // 解剖教材页：无历史专属标签
   await page.click('#tabbar [data-path="notes"]');
   await page.waitForSelector("#main .page");
