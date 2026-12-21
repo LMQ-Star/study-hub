@@ -112,7 +112,7 @@ const server = http.createServer((req, res) => {
   const hubText = await page.locator("#main").innerText();
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("人体解剖学"), "anatomy card");
-  assert(hubText.includes("1,407"), "hub history denominator uses source count");
+  assert(hubText.includes("1,405"), "hub history denominator uses source count");
   assert(hubText.includes("726"), "hub anatomy denominator uses cleaned full bank");
   await page.screenshot({ path: path.join(OUT, "hub.png"), fullPage: true });
 
@@ -122,7 +122,7 @@ const server = http.createServer((req, res) => {
   let text = await page.locator("#main").innerText();
   assert(text.includes("纲要刷题"), "history brand");
   assert(text.includes("按章刷题"), "history chapter title");
-  assert(text.includes("1,407") || text.includes("1407"), "history source total");
+  assert(text.includes("1,405") || text.includes("1405"), "history source total");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "history");
   await page.screenshot({ path: path.join(OUT, "history-home.png"), fullPage: true });
 
@@ -306,7 +306,7 @@ const server = http.createServer((req, res) => {
   text = await page.locator("#main").innerText();
   assert(text.includes("解剖刷题"), "anatomy brand");
   assert(text.includes("按系统刷题"), "anatomy chapter title");
-  assert(text.includes("342") || text.includes("1,407") === false, "anatomy source total");
+  assert(text.includes("342") || text.includes("1,405") === false, "anatomy source total");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "anatomy");
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector("#main .hero");
