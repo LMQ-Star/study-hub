@@ -21,9 +21,31 @@
 - 两个科目共用同一套刷题、错题本、教材、词条、模拟考、番茄钟、备份导入功能；没有历史专属模块的科目会自动隐藏对应入口。
 - 刷题每批 20 题，未做完退出后首页会出现“继续上次”；错题答题时立即写入错题本。
 - 解析只保留真正有信息量的内容，模板化的“先分点作答/先记住答案”和空占位不显示；每道题都可在答完后点“问 AI”用通俗的话再讲一遍。
-- 问 AI 默认使用 OpenCode 的 DeepSeek V4.1 Flash 1214 免费模型（`opencode-zen/deepseek-v4.1-flash-free`），经本机小喜鹊 `127.0.0.1:8899` 转发；浏览器默认不需要 API Key。
-- 手机/微信使用免费 AI 时，需要电脑上的小喜鹊和公网转发保持在线；当前默认公网地址：`https://6432151ff2153197-49-93-87-137.serveousercontent.com/v1/chat/completions`。转发地址变化时，在「设置 → 问 AI」修改 API 地址，点「免费默认」可恢复当前内置地址。电脑端公网转发断开时会自动尝试本机 `127.0.0.1:8899`。
+- 问 AI 默认使用 OpenCode 的 DeepSeek V4.1 Flash 免费模型（`opencode-zen/deepseek-v4.1-flash-free`），经本机小喜鹊 `127.0.0.1:3425` → ai-hub `127.0.0.1:8899` → 免费 `localhost.run` HTTPS 隧道转发；浏览器默认不需要 API Key。
+- 手机和电脑使用免费 AI 时，网页会自动读取公开 Gist 里发布的最新隧道入口，**无需手动改地址**；电脑端公网失败时还会自动回退本机 `http://127.0.0.1:8899/v1/chat/completions`。旧版匿名 Serveo 地址（`*.serveousercontent.com`）已废弃，无 Key 的旧配置会自动迁回免费默认；用户自行填写的 DeepSeek 地址/模型/Key 会保留。
 - 题库内容不是南华大学官方期末真题；解析为自拟，模拟卷是按 100 分制搭建的练习结构，具体题型和分值以任课老师为准。
+
+## 问 AI 免费入口与保活
+
+- **稳定入口**：由 `tools/ai-bridge.ps1` 管理的免费 HTTPS 隧道（localhost.run，`https://<随机>.app.lhr.life`），不再使用 10 分钟就会过期的 Serveo 匿名隧道。免费域名在断线或轮换后会变化，脚本会把最新地址发布到公开 Gist `aacfa442254b722d06b78f4ff05e5d86` 的 `ai-endpoint.json`（只包含 endpoint/model/provider/updatedAt，不含任何密钥）。
+- **网页如何发现新入口**：`app.js` 的 `resolveAITarget()` 在免费默认模式下优先请求 `https://api.github.com/gists/aacfa442254b722d06b78f4ff05e5d86`（GitHub API 无 CDN 缓存），失败时回退到 raw 地址；请求失败会刷新发现并重试一次，仍失败且在本机时回退 `http://127.0.0.1:8899/v1/chat/completions`。
+- **运行依赖**：
+  - 本机小喜鹊（Magpie），监听 `127.0.0.1:3425`；
+  - ai-hub 反代：`E:\deepseek-harness\default-workspace\ai-hub`，`config.json` 中 `magpie` 启用、`cors_origins` 含 `https://lmq-star.github.io`，`hub/relay.py` 保留 CORS/OPTIONS 处理并监听 `127.0.0.1:8899`；
+  - Windows OpenSSH `ssh.exe`、PowerShell 7（`C:\AIPowerShell7\pwsh.exe`）、GitHub CLI `gh`（已登录 LMQ-Star，具备 gist 权限）；
+  - 仓库不保存任何 API Key、令牌或私钥。
+- **电脑重启 / 断线后的行为**：Windows 计划任务 `StudyHub AI Bridge` 在用户登录后约 20 秒运行一次，并每 2 分钟做一次轻量自检（只检查本地端口、Magpie 上游、`8899/health` 与公网 `/health`，正常时几秒内退出）。发现 Magpie / ai-hub / 隧道进程退出或公网不可达时会自动拉起并重启隧道，把新入口写回 Gist；网页下一次点“问 AI”会自动使用新入口。旧的 `MagpieKeepalive` 保持禁用，不会恢复。
+- **仍需你手动做的事**：
+  - 保持电脑开机并已登录 Windows，且小喜鹊有可用免费额度；
+  - 正常使用不需要修改任何 AI 地址；只有电脑关机、断网或计划任务被手动禁用时手机才无法问 AI；
+  - 可选：如果以后想要 Serveo 免费固定子域名，需要你本人打开 `https://console.serveo.net/ssh/keys?add=SHA256%3AT7HdoV25YWv1o29xsG2Xy8Q50qYdONafFILEVotqBfE`，用 GitHub/Google 登录并点一次 Authorize 授权注册本机 SSH 公钥。当前 localhost.run 方案不依赖这一步，不授权也能正常用。
+- **手动排查**：
+
+  ```powershell
+  pwsh -NoProfile -ExecutionPolicy Bypass -File F:\沛沛文件\study-hub\tools\ai-bridge.ps1
+  Get-Content F:\沛沛文件\study-hub\test-results\ai-bridge.log -Tail 20
+  Get-Content F:\沛沛文件\study-hub\test-results\ai-bridge-state.json
+  ```
 
 ## 数据与进度
 
@@ -57,6 +79,7 @@ study-hub/
 │     └─ data.raw.js      原始解剖数据（仅留作转换来源，不被页面加载）
 ├─ sources/               公开资料与检索报告
 ├─ tools/
+│  ├─ ai-bridge.ps1       问 AI 保活：Magpie + ai-hub + localhost.run 隧道 + 发布 Gist
 │  ├─ smoke.js            两科真实题库的 WebKit 冒烟
 │  ├─ test-migration.js   旧进度迁移测试
 │  └─ convert_anatomy.py  原解剖数据转换脚本
@@ -85,7 +108,7 @@ npm run verify
 
 也可以单独运行 `node tools\check-data.js`、`node tools\smoke.js`、`node tools\test-migration.js`。
 
-- `tools/smoke.js`：科目中心 → 历史首页/刷题 → 退出并刷新后继续上次 → 错题本 → 模拟 AI 接口 → 科目中心 → 解剖首页/刷题 → 教材页 → 全部题库 → 模拟考 → AI 设置；检查两科存储 key 隔离、解析过滤、进度恢复、移动端无横向溢出、无控制台错误。截图在 `test-results/`。
+- `tools/smoke.js`：科目中心 → 历史首页/刷题 → 退出并刷新后继续上次 → 错题本 → 免费 AI 通过 Gist API 发现最新入口 → 自定义 AI 接口 → 科目中心 → 解剖首页/刷题 → 教材页 → 全部题库 → 模拟考 → AI 设置（默认地址、旧 Serveo 迁移、保留自定义 DeepSeek 配置）→ 电脑端公网失败回退 `127.0.0.1:8899`；检查两科存储 key 隔离、解析过滤、进度恢复、移动端无横向溢出、无控制台错误。截图在 `test-results/`。
 - `tools/test-migration.js`：写入旧历史/旧解剖本地状态，断言迁移后各归其位、重载后不丢、切换科目不串进度。
 
 ## 新增一个科目

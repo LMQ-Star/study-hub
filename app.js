@@ -53,9 +53,16 @@
   let aiContext = null;
   let aiAbort = null;
   const AI_STORE_KEY = "studyhub:v1:ai";
-  const AI_DEFAULT = { endpoint: "https://6432151ff2153197-49-93-87-137.serveousercontent.com/v1/chat/completions", model: "opencode-zen/deepseek-v4.1-flash-free", key: "" };
+  const AI_FREE_MODEL = "opencode-zen/deepseek-v4.1-flash-free";
+  const AI_DEFAULT = { endpoint: "https://8e3ee4ee32aa19.app.lhr.life/v1/chat/completions", model: AI_FREE_MODEL, key: "" };
   const AI_LEGACY_ENDPOINT = "https://api.deepseek.com/chat/completions";
   const AI_LOCAL_ENDPOINT = "http://127.0.0.1:8899/v1/chat/completions";
+  const AI_GIST_ID = "aacfa442254b722d06b78f4ff05e5d86";
+  const AI_ENDPOINT_META_URLS = [
+    "https://api.github.com/gists/" + AI_GIST_ID,
+    "https://gist.githubusercontent.com/LMQ-Star/" + AI_GIST_ID + "/raw/ai-endpoint.json"
+  ];
+  const AI_TUNNEL_HOSTS = ["serveousercontent.com", "lhr.life", "trycloudflare.com", "loca.lt"];
   let ui = {
     filter: { type: "", period: "", chapter: "", topic: "", source: "" },
     shuffle: false,
@@ -2383,8 +2390,13 @@
     try {
       const raw = JSON.parse(localStorage.getItem(AI_STORE_KEY) || "{}");
       const saved = raw && typeof raw === "object" ? raw : {};
-      const oldDefault = str(saved.endpoint).trim().replace(/\/+$/, "") === AI_LEGACY_ENDPOINT && str(saved.model).trim() === "deepseek-chat" && !str(saved.key).trim();
-      if (oldDefault) return Object.assign({}, AI_DEFAULT);
+      const savedEndpoint = str(saved.endpoint).trim().replace(/\/+$/, "");
+      const savedModel = str(saved.model).trim();
+      const savedKey = str(saved.key).trim();
+      const oldDeepSeekDefault = savedEndpoint === AI_LEGACY_ENDPOINT && savedModel === "deepseek-chat" && !savedKey;
+      // 旧版匿名 Serveo 地址最多 10 分钟就会失效；没有自定义 Key 时直接迁回免费默认。
+      const legacyServeoDefault = isLegacyTunnelEndpoint(savedEndpoint) && !savedKey;
+      if (oldDeepSeekDefault || legacyServeoDefault) return Object.assign({}, AI_DEFAULT);
       return Object.assign({}, AI_DEFAULT, saved);
     } catch (e) { return Object.assign({}, AI_DEFAULT); }
   }
@@ -2396,6 +2408,70 @@
         key: str(cfg.key || "").trim()
       }));
     } catch (e) { toast("AI 设置保存失败：本地存储不可用"); }
+  }
+  function isTunnelEndpoint(value) {
+    const v = str(value).trim();
+    if (!/^https:\/\//i.test(v)) return false;
+    try {
+      const host = new URL(v).hostname.toLowerCase();
+      return AI_TUNNEL_HOSTS.some(function (suffix) { return host === suffix || host.slice(-(suffix.length + 1)) === "." + suffix; });
+    } catch (e) { return false; }
+  }
+  function isLegacyTunnelEndpoint(value) {
+    const v = str(value).trim().replace(/\/+$/, "");
+    if (!/^https:\/\//i.test(v)) return false;
+    try { return /(^|\.)serveousercontent\.com$/i.test(new URL(v).hostname); } catch (e) { return false; }
+  }
+  function isAutoAIEndpoint(value) {
+    const v = str(value).trim().replace(/\/+$/, "");
+    return !v || v === AI_DEFAULT.endpoint || v === AI_LOCAL_ENDPOINT || isTunnelEndpoint(v);
+  }
+  function extractAIMeta(data) {
+    if (!data || typeof data !== "object") return null;
+    const file = data.files && data.files["ai-endpoint.json"];
+    if (file && typeof file.content === "string") {
+      try { return JSON.parse(file.content); } catch (e) { return null; }
+    }
+    return data;
+  }
+  function fetchAIMeta(timeoutMs) {
+    let idx = 0;
+    function next() {
+      if (idx >= AI_ENDPOINT_META_URLS.length) return Promise.resolve(null);
+      const base = AI_ENDPOINT_META_URLS[idx++];
+      const url = base + (base.indexOf("?") >= 0 ? "&" : "?") + "t=" + Date.now();
+      const controller = window.AbortController ? new AbortController() : null;
+      const timer = setTimeout(function () { if (controller) controller.abort(); }, timeoutMs);
+      return fetch(url, {
+        cache: "no-store",
+        signal: controller ? controller.signal : undefined
+      }).then(function (r) {
+        return r.ok ? r.json() : null;
+      }).then(function (data) {
+        clearTimeout(timer);
+        return extractAIMeta(data);
+      }).catch(function () {
+        clearTimeout(timer);
+        return null;
+      }).then(function (meta) {
+        return meta ? meta : next();
+      });
+    }
+    return next();
+  }
+  function resolveAITarget(cfg, forceFresh) {
+    const current = str(cfg.endpoint || AI_DEFAULT.endpoint).trim() || AI_DEFAULT.endpoint;
+    const currentModel = str(cfg.model || AI_DEFAULT.model).trim() || AI_DEFAULT.model;
+    if (!isAutoAIEndpoint(current)) return Promise.resolve({ endpoint: current, model: currentModel });
+    return fetchAIMeta(forceFresh ? 6000 : 5000).then(function (meta) {
+      let endpoint = current;
+      let model = currentModel;
+      const remoteEndpoint = str(meta && meta.endpoint).trim().replace(/\/+$/, "");
+      if (remoteEndpoint && isTunnelEndpoint(remoteEndpoint) && /\/v1\/chat\/completions$/i.test(remoteEndpoint)) endpoint = remoteEndpoint;
+      const remoteModel = str(meta && meta.model).trim();
+      if (remoteModel && /^[A-Za-z0-9_.:/-]{2,120}$/.test(remoteModel) && currentModel === AI_DEFAULT.model) model = remoteModel;
+      return { endpoint: endpoint, model: model };
+    });
   }
   function aiFormConfig() {
     const ep = document.getElementById("aiEndpoint");
@@ -2435,11 +2511,11 @@
     return lines.join("\n\n");
   }
   function requestAI(cfg, messages, signal) {
-    function call(endpoint) {
+    function call(endpoint, model) {
       return fetch(endpoint, {
         method: "POST",
         headers: cfg.key ? { "Content-Type": "application/json", "Authorization": "Bearer " + cfg.key } : { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: cfg.model, messages: messages, temperature: 0.2, stream: false }),
+        body: JSON.stringify({ model: model, messages: messages, temperature: 0.2, stream: false }),
         signal: signal
       }).then(function (r) {
         return r.json().catch(function () { return {}; }).then(function (data) {
@@ -2458,12 +2534,28 @@
         throw err;
       });
     }
-    return call(cfg.endpoint).catch(function (err) {
-      if (signal && signal.aborted) throw err;
-      const retryable = err && (err.network || err.status === 502 || err.status === 503 || err.status === 504);
-      const endpoint = str(cfg.endpoint);
-      if (!retryable || endpoint === AI_LOCAL_ENDPOINT) throw err;
-      return call(AI_LOCAL_ENDPOINT).catch(function () { throw err; });
+    function retryable(err) {
+      return !!(err && (err.network || err.status === 502 || err.status === 503 || err.status === 504));
+    }
+    function fallbackLocal(endpoint, model, originalError) {
+      if (signal && signal.aborted) return Promise.reject(originalError);
+      if (endpoint === AI_LOCAL_ENDPOINT) return Promise.reject(originalError);
+      return call(AI_LOCAL_ENDPOINT, model).catch(function () { throw originalError; });
+    }
+    const configuredEndpoint = str(cfg.endpoint || AI_DEFAULT.endpoint).trim() || AI_DEFAULT.endpoint;
+    return resolveAITarget(cfg, false).then(function (target) {
+      return call(target.endpoint, target.model).catch(function (err) {
+        if (!retryable(err)) throw err;
+        if (!isAutoAIEndpoint(configuredEndpoint)) return fallbackLocal(target.endpoint, target.model, err);
+        return resolveAITarget(cfg, true).then(function (fresh) {
+          if (fresh.endpoint && fresh.endpoint !== target.endpoint) {
+            return call(fresh.endpoint, fresh.model).catch(function (err2) {
+              return fallbackLocal(fresh.endpoint, fresh.model, err2);
+            });
+          }
+          return fallbackLocal(target.endpoint, target.model, err);
+        });
+      });
     });
   }
   function closeAISheet() {
@@ -2771,6 +2863,8 @@
     getData: function () { return DATA; },
     getUsefulExplanation: function (id) { const q = ITEM_BY_ID.get(id); return q ? usefulExplanation(q) : ""; },
     getAIPrompt: function (id) { const q = ITEM_BY_ID.get(id); return q ? aiPrompt(q) : ""; },
+    aiDefault: function () { return { endpoint: AI_DEFAULT.endpoint, model: AI_DEFAULT.model }; },
+    getAIConfig: function () { return loadAIConfig(); },
     getSession: function () { return SESSION ? JSON.parse(JSON.stringify({ ids: SESSION.ids, index: SESSION.index, mode: SESSION.mode, round: SESSION.round, done: SESSION.done, total: SESSION.total, correct: SESSION.correct })) : null; },
     getKeywords: function (id) { const q = DATA.items.find(function (x) { return x.id === id; }); return q ? termsForQuestion(q).map(function (x) { return { id: x.term.id, name: x.term.name, fallback: x.fallback, category: x.term.category }; }) : []; },
     getMSession: function () { return MSESSION ? JSON.parse(JSON.stringify({ phase: MSESSION.phase, result: MSESSION.result })) : null; },

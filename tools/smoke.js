@@ -53,10 +53,56 @@ const server = http.createServer((req, res) => {
   page.on("pageerror", (e) => errors.push(String(e)));
   page.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text()); });
 
-  await page.route("**/v1/chat/completions", (route) => route.fulfill({
+  const freshTunnelEndpoint = "https://fresh123.app.lhr.life/v1/chat/completions";
+  const staleRawEndpoint = "https://stale000.app.lhr.life/v1/chat/completions";
+  const chatRequests = [];
+  let gistApiCalls = 0;
+  let fallbackMode = false;
+  const corsHeaders = {
+    "Access-Control-Allow-Origin": "*",
+    "Access-Control-Allow-Headers": "Content-Type, Authorization",
+    "Access-Control-Allow-Methods": "POST, OPTIONS"
+  };
+  await page.route("**/v1/chat/completions", async (route) => {
+    const req = route.request();
+    const url = req.url();
+    if (req.method() === "OPTIONS") {
+      await route.fulfill({ status: 204, headers: corsHeaders });
+      return;
+    }
+    chatRequests.push({ url: url, fallback: fallbackMode });
+    if (fallbackMode && !url.startsWith("http://127.0.0.1:8899/")) {
+      await route.abort("failed");
+      return;
+    }
+    const content = fallbackMode ? "本地 8899 回退测试讲解" : "这是免费额度的测试讲解：先看时间点。";
+    await route.fulfill({
+      status: 200,
+      headers: Object.assign({ "Content-Type": "application/json" }, corsHeaders),
+      body: JSON.stringify({ choices: [{ message: { content: content } }] })
+    });
+  });
+  await page.route(/api\.github\.com\/gists\//, (route) => {
+    gistApiCalls++;
+    route.fulfill({
+      status: 200,
+      headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
+      body: JSON.stringify({
+        files: {
+          "ai-endpoint.json": {
+            content: JSON.stringify({ endpoint: freshTunnelEndpoint, model: "opencode-zen/deepseek-v4.1-flash-free" })
+          }
+        }
+      })
+    });
+  });
+  await page.route("**/ai-endpoint.json*", (route) => route.fulfill({
     status: 200,
     headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
-    body: JSON.stringify({ choices: [{ message: { content: "这是免费额度的测试讲解：先看时间点。" } }] })
+    body: JSON.stringify({
+      endpoint: staleRawEndpoint,
+      model: "opencode-zen/deepseek-v4.1-flash-free"
+    })
   }));
   await page.goto(base, { waitUntil: "networkidle" });
   await page.waitForSelector(".subject-card");
@@ -94,6 +140,8 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector("#aiSheet:not([hidden])");
   await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("免费额度的测试讲解"));
   assert((await page.locator("#aiSheetBody").innerText()).includes("免费额度"), "AI default answer shown without key");
+  assert(gistApiCalls > 0, "default AI reads Gist API for latest tunnel");
+  assert(chatRequests.length === 1 && chatRequests[0].url === freshTunnelEndpoint, "default AI uses fresh Gist endpoint: " + JSON.stringify(chatRequests));
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
 
@@ -224,19 +272,65 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector("#aiEndpoint");
   assert.strictEqual(await page.locator('[data-action="save-ai"]').count(), 1, "AI settings form present");
   assert.strictEqual(await page.locator("#aiKey").getAttribute("type"), "password", "API key is masked");
-  await page.evaluate(() => { localStorage.removeItem("studyhub:v1:ai"); location.hash = "#/home?subject=anatomy"; });
-  await page.waitForSelector("#main .hero");
-  await page.evaluate(() => { location.hash = "#/settings?subject=anatomy"; });
-  await page.waitForSelector("#aiEndpoint");
-  assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), "https://6432151ff2153197-49-93-87-137.serveousercontent.com/v1/chat/completions", "free default endpoint");
+  const freeDefault = await page.evaluate(() => window.__MH_TEST__.aiDefault());
+  assert(/^https:\/\/[a-z0-9-]+\.app\.lhr\.life\/v1\/chat\/completions$/.test(freeDefault.endpoint), "free default is localhost.run endpoint: " + freeDefault.endpoint);
+  assert.strictEqual(freeDefault.model, "opencode-zen/deepseek-v4.1-flash-free", "free default model constant");
+  const openSettings = async function () {
+    await page.evaluate(() => { location.hash = "#/home?subject=anatomy"; });
+    await page.waitForSelector("#main .hero");
+    await page.evaluate(() => { location.hash = "#/settings?subject=anatomy"; });
+    await page.waitForSelector("#aiEndpoint");
+  };
+  await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai"));
+  await openSettings();
+  assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), freeDefault.endpoint, "free default endpoint");
   assert.strictEqual(await page.locator("#aiModel").inputValue(), "opencode-zen/deepseek-v4.1-flash-free", "free default model");
   await page.screenshot({ path: path.join(OUT, "settings-ai.png"), fullPage: true });
+
+  // 旧匿名 Serveo 地址自动迁移，不破坏用户自定义 DeepSeek 配置
+  for (const oldEndpoint of [
+    "https://6432151ff2153197-49-93-87-137.serveousercontent.com/v1/chat/completions",
+    "https://aa6530ea6cf662dd-114-221-1-70.serveousercontent.com/v1/chat/completions"
+  ]) {
+    await page.evaluate((ep) => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
+      endpoint: ep, model: "opencode-zen/deepseek-v4.1-flash-free", key: ""
+    })), oldEndpoint);
+    await openSettings();
+    assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), freeDefault.endpoint, "legacy Serveo migrated: " + oldEndpoint);
+    assert.strictEqual(await page.locator("#aiModel").inputValue(), "opencode-zen/deepseek-v4.1-flash-free", "legacy Serveo model migrated");
+    assert.strictEqual(await page.locator("#aiKey").inputValue(), "", "legacy Serveo key stays empty");
+  }
+  await page.evaluate(() => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
+    endpoint: "https://api.deepseek.com/chat/completions", model: "deepseek-chat", key: "sk-user-custom"
+  })));
+  await openSettings();
+  assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), "https://api.deepseek.com/chat/completions", "custom DeepSeek endpoint kept");
+  assert.strictEqual(await page.locator("#aiModel").inputValue(), "deepseek-chat", "custom DeepSeek model kept");
+  assert.strictEqual(await page.locator("#aiKey").inputValue(), "sk-user-custom", "custom DeepSeek key kept");
+  await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai"));
+  await openSettings();
+
   const overflowSettings = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflowSettings <= 1, "settings mobile overflow: " + overflowSettings);
-
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflow <= 1, "mobile overflow: " + overflow);
-  assert.deepStrictEqual(errors, [], "console errors: " + errors.join("\n"));
+  assert.deepStrictEqual(errors, [], "console errors before fallback test: " + errors.join("\n"));
+
+  // 公网失败时，电脑端回退到本机 127.0.0.1:8899
+  fallbackMode = true;
+  await page.click('#tabbar [data-path="quiz"]');
+  await page.waitForSelector(".chapter-btn");
+  await page.click(".chapter-btn");
+  await page.waitForSelector("#sessionClock");
+  await page.click('.option[data-key="A"]');
+  await page.click('[data-action="submit"]');
+  await page.waitForSelector('[data-action="ask-ai"]');
+  await page.click('[data-action="ask-ai"]');
+  await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("本地 8899 回退"));
+  assert((await page.locator("#aiSheetBody").innerText()).includes("本地 8899 回退测试讲解"), "UI falls back to local ai-hub when public tunnel fails");
+  assert(chatRequests.some((r) => r.fallback && r.url === "http://127.0.0.1:8899/v1/chat/completions"), "fallback requested local 8899: " + JSON.stringify(chatRequests));
+  await page.click("#aiSheetClose");
+  await page.click('[data-action="exit-quiz"]');
 
   console.log("PASS study-hub smoke; screenshots in " + OUT);
   await browser.close();
