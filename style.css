@@ -1004,6 +1004,27 @@ body.hub-mode #tabbar { display: none; }
 }
 .clean-quiz .quiz-actions { margin-top: 16px; }
 .clean-quiz .quiz-actions.single .btn { width: 100%; }
+.clean-quiz .quiz-actions:not(.read-actions) {
+  position: sticky;
+  bottom: calc(10px + env(safe-area-inset-bottom));
+  z-index: 20;
+  margin-left: -4px;
+  margin-right: -4px;
+  padding: 9px;
+  border: 1px solid var(--line);
+  border-radius: 19px;
+  background: color-mix(in srgb, var(--card) 92%, transparent);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .13);
+  backdrop-filter: saturate(160%) blur(18px);
+  -webkit-backdrop-filter: saturate(160%) blur(18px);
+}
+.clean-quiz .fill-multi { display: flex; flex-direction: column; gap: 10px; }
+.clean-quiz .fill-row { display: flex; align-items: center; gap: 10px; }
+.clean-quiz .fill-row > span {
+  flex: 0 0 28px; width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent); font-size: 14px; font-weight: 750;
+}
+.clean-quiz .fill-row .fill-input { flex: 1; min-width: 0; margin: 0; }
 .clean-quiz .self-row { margin-top: 16px; gap: 10px; }
 
 /* 名词卡：是什么、在哪里、教材原图 */

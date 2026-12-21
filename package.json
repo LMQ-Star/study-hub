@@ -1,6 +1,6 @@
 {
   "name": "peipei-study-hub",
-  "version": "1.0.21",
+  "version": "1.0.22",
   "private": true,
   "description": "沛沛专属多科目刷题 PWA（中国近现代史纲要 + 人体解剖学）",
   "scripts": {
