@@ -1171,6 +1171,7 @@
       document.documentElement.setAttribute("data-theme", "light");
       main.innerHTML = renderSubjects();
       renderTabbar("subjects");
+      markViewAndMaybeScroll("subjects");
       return;
     }
     document.body.classList.remove("hub-mode");
@@ -1180,11 +1181,13 @@
     if (!sub) {
       main.innerHTML = emptyBlock("科", "还没有科目", "在 subjects 中加入一个科目配置和题库。", "");
       renderTabbar("subjects");
+      markViewAndMaybeScroll("nosub");
       return;
     }
     closeTermIfRouteChanged();
     if (!ACTIVE_SUBJECT || ACTIVE_SUBJECT.id !== sub.id || !DATA || !state) {
       main.innerHTML = '<div class="loading">正在打开科目…</div>';
+      markViewAndMaybeScroll("loading|" + sub.id);
       ensureSubject(sub).then(function (ok) {
         if (seq !== renderSeq) return;
         if (!ok) {
@@ -1220,9 +1223,29 @@
     }
     main.innerHTML = html;
     renderTabbar(route);
-    try { window.scrollTo(0, 0); } catch (err) { /* jsdom / embedded webviews */ }
+    markViewAndMaybeScroll(viewKey(info, sub));
   }
   let renderSeq = 0;
+  let lastViewKey = "";
+  function viewKey(info, sub) {
+    let key = info.route + "|" + (sub ? sub.id : "") + "|" + (location.hash || "");
+    if (info.route === "quiz" && SESSION) {
+      const qid = SESSION.ids && SESSION.ids[SESSION.index] ? SESSION.ids[SESSION.index] : "";
+      key += "|q:" + qid + "|done:" + (SESSION.done ? "1" : "0");
+    } else if (info.route === "mock" && MSESSION) {
+      key += "|m:" + (MSESSION.phase || "") + ":" + String(MSESSION.index || 0);
+    }
+    if (ui) {
+      key += "|nt:" + (ui.notesTab || "") + "|tc:" + (ui.termCat || "");
+      if (ui.filter) key += "|f:" + [ui.filter.type, ui.filter.chapter, ui.filter.period, ui.filter.topic, ui.filter.source].join(",");
+    }
+    return key;
+  }
+  function markViewAndMaybeScroll(key) {
+    if (key === lastViewKey) return;
+    lastViewKey = key;
+    try { window.scrollTo(0, 0); } catch (err) { /* jsdom / embedded webviews */ }
+  }
   let lastRouteForTerm = "";
   function closeTermIfRouteChanged() {
     const r = routeInfo().route;
@@ -1626,7 +1649,6 @@
     if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
     if (q.material) h += '<div class="read-material">' + esc(q.material).replace(/\n/g, "<br>") + '</div>';
     h += '<div class="read-stem serif">' + esc(q.stem).replace(/\n/g, "<br>") + '</div>';
-    h += renderAIFigures(q);
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
       const letters = answerLetters(q);
       h += '<div class="read-options">';
@@ -1654,6 +1676,7 @@
     if (why) h += '<div class="read-why"><b>解析</b>' + annotate(why) + '</div>';
     h += '<div class="read-ai">' + aiButton(q, "问 AI：这题怎么理解") + '</div>';
     h += '<div class="read-actions"><button class="btn bad" type="button" data-action="read-again">再记一次</button><button class="btn primary" type="button" data-action="read-know">记住了</button></div>';
+    h += renderAIFigures(q);
     h += '</div>';
     h += '</div>';
     return h;
@@ -1699,7 +1722,6 @@
     if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
     if (q.material) h += '<div class="card2" style="margin-bottom:10px;font-size:14px;line-height:1.8">' + ((q.noAnnotate || !marked) ? esc(q.material).replace(/\n/g, "<br>") : annotate(q.material)) + '</div>';
     h += '<div class="q-stem serif">' + ((q.noAnnotate || !marked) ? esc(q.stem).replace(/\n/g, "<br>") : annotate(q.stem)) + '</div>';
-    h += renderAIFigures(q);
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
       h += '<div class="options">';
       q.options.forEach(function (opt, i) {
@@ -1742,6 +1764,7 @@
       h += '<div class="fb-ai">' + aiButton(q, (answered && a && a.ok === false) ? "问 AI：我为什么选错" : "问 AI：为什么选这个") + '</div>';
       h += '</div>';
     }
+    h += renderAIFigures(q);
     h += '</div>';
     h += '</div>';
     return h;
@@ -3134,11 +3157,22 @@
     if (aiAbort) { try { aiAbort.abort(); } catch (e) { /* ignore */ } aiAbort = null; }
     aiContext = null;
     const el = document.getElementById("aiSheet");
+    const wasOpen = !!(el && !el.hidden);
     if (el) el.hidden = true;
+    if (wasOpen) {
+      const y = aiPageScrollY;
+      try { window.scrollTo(0, y); } catch (e) { /* ignore */ }
+      try { requestAnimationFrame(function () { window.scrollTo(0, y); }); } catch (e2) { /* ignore */ }
+    }
   }
+  let aiPageScrollY = 0;
   function openAISheet(qid, forceFresh) {
     const q = ITEM_BY_ID.get(qid);
     if (!q) { toast("找不到这道题"); return; }
+    const sheetEl = document.getElementById("aiSheet");
+    if (!sheetEl || sheetEl.hidden) {
+      try { aiPageScrollY = window.scrollY || 0; } catch (e) { aiPageScrollY = 0; }
+    }
     if (aiAbort) { try { aiAbort.abort(); } catch (e) { /* ignore */ } aiAbort = null; }
     aiContext = { qid: qid, seq: ++aiSeq, partial: "" };
     const sheet = document.getElementById("aiSheet");
@@ -3463,8 +3497,10 @@
     const dx = e.changedTouches[0].clientX - start.x;
     const dy = e.changedTouches[0].clientY - start.y;
     const dt = Date.now() - start.t;
-    if (dt > 800) return;
-    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    if (dt > 650) return;
+    // 只有明确的横向滑动才切题；上下滚动不能触发切题，否则页面会被重置到顶部
+    if (Math.abs(dy) > 46) return;
+    if (Math.abs(dx) < 72 || Math.abs(dx) < Math.abs(dy) * 2.2) return;
     stepQuestion(dx < 0 ? 1 : -1);
   }
   function bindEvents() {
