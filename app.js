@@ -2105,7 +2105,7 @@
       h += '</div>';
       return h;
     }
-    const main = q.type === "fill" ? fillAccepted(q).join(" / ") : (str(q.ans) || "（参考答案待补充）");
+    const main = q.type === "fill" ? correctAnswerText(q) : (str(q.ans) || "（参考答案待补充）");
     return '<div class="read-answer-block"><span>参考答案</span><b>' + esc(main).replace(/\n/g, "<br>") + '</b></div>';
   }
   function renderReadAll() {
@@ -2140,7 +2140,7 @@
       h += '<div class="read-item-head"><span class="read-idx">' + (idx + 1) + '</span>' + typeBadge(q.type) +
         '<span class="read-state" aria-label="' + (isSeen ? "已看" : "未看") + '"><i></i></span></div>';
       if (q.material) h += '<div class="read-material">' + esc(q.material).replace(/\n/g, "<br>") + '</div>';
-      h += '<div class="read-stem">' + esc(q.stem).replace(/\n/g, "<br>") + '</div>';
+      h += '<div class="read-stem">' + esc(displayStem(q)).replace(/\n/g, "<br>") + '</div>';
       h += readAllAnswerHTML(q);
       if (why || hasFig) {
         h += '<button class="read-explain-toggle" type="button" data-action="read-toggle"><span>' + (why ? "看解析" : "看教材图解") + '</span><i>⌄</i></button>';
@@ -2174,7 +2174,7 @@
         detail = letters.map(function (l) { const opt = q.options[l.charCodeAt(0) - 65]; return opt ? opt : ""; }).filter(Boolean).join(" / ");
       } else main = str(q.ans);
     } else if (q.type === "judge") main = judgeAnswer(q) ? "正确" : "错误";
-    else if (q.type === "fill") main = fillAccepted(q).join(" / ");
+    else if (q.type === "fill") main = correctAnswerText(q);
     else main = str(q.ans) || "（参考答案待补充）";
     let h = '<div class="quiz-wrap read-wrap clean-quiz">';
     h += '<div class="quiz-top"><button class="back" type="button" data-action="exit-quiz" aria-label="退出本次练习">‹</button><div class="meta"><b>看题背答案</b></div>' + quizStatusHTML(total) + '</div>';
@@ -2182,7 +2182,7 @@
     h += quizPagerHTML(total);
     h += '<div class="q-card read-card ' + quizAnimClass() + '">';
     if (q.material) h += '<div class="read-material">' + esc(q.material).replace(/\n/g, "<br>") + '</div>';
-    h += '<div class="read-stem serif">' + esc(q.stem).replace(/\n/g, "<br>") + '</div>';
+    h += '<div class="read-stem serif">' + esc(displayStem(q)).replace(/\n/g, "<br>") + '</div>';
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
       const letters = answerLetters(q);
       h += '<div class="read-options">';
@@ -2570,7 +2570,7 @@
       h += '<div class="section-head"><h2>本次错题</h2></div><div class="wrong-list">';
       wrongs.forEach(function (x) {
         const why = usefulExplanation(x.q);
-        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(x.q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
+        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(displayStem(x.q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
       });
       h += '</div>';
     }
@@ -2868,7 +2868,7 @@
       list.forEach(function (q) {
         const why = usefulExplanation(q);
         h += '<div class="wrong-item">' +
-          '<div class="wi-stem">' + annotate(q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(q)) + '</div>' +
+          '<div class="wi-stem">' + annotate(displayStem(q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(q)) + '</div>' +
           (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') +
           '<div class="btn-row" style="margin-top:9px">' + aiButton(q, "问 AI：为什么选这个") + '<button class="btn tiny-btn" type="button" data-action="remove-wrong" data-id="' + escAttr(q.id) + '">移出错题本</button></div></div>';
       });
@@ -3016,7 +3016,7 @@
       h += '<div class="section-head"><h2>错题回顾</h2></div><div class="wrong-list">';
       r.wrongList.forEach(function (x) {
         const why = usefulExplanation(x.q);
-        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(x.q.stem) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
+        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(displayStem(x.q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
       });
       h += '</div>';
     }
@@ -4275,6 +4275,7 @@
     getUsefulExplanation: function (id) { const q = ITEM_BY_ID.get(id); return q ? usefulExplanation(q) : ""; },
     fillParts: function (id) { const q = ITEM_BY_ID.get(id); return q ? fillExpectedParts(q) : []; },
     displayStem: function (id) { const q = ITEM_BY_ID.get(id); return q ? displayStem(q) : ""; },
+    answerText: function (id) { const q = ITEM_BY_ID.get(id); return q ? correctAnswerText(q) : ""; },
     checkAnswer: function (id, selected, value) { const q = ITEM_BY_ID.get(id); return q ? checkObjective(q, selected || [], value || "") : false; },
     getAIPrompt: function (id) { const q = ITEM_BY_ID.get(id); return q ? aiPrompt(q) : ""; },
     pickNextBatch: function () { return takeBatch(sourceItems()).map(function (q) { return q.id; }); },

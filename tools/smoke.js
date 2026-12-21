@@ -178,6 +178,7 @@ const server = http.createServer((req, res) => {
   assert((await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-ch1-004"))).startsWith("关键词"), "useful keyword tail extracted from generic explanation");
   assert((await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-x-001"))).includes("共产党人"), "useful source-keyword explanation kept");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.fillParts("mh-ch7-102").length), 2, "pipe-delimited history fill splits into two blanks");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.answerText("mh-ch7-102")), "反饥饿；反内战", "multi-fill answer text grouped by blank");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.checkAnswer("mh-ch7-102", [], "反饥饿；反内战")), true, "two history blanks graded separately");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.checkAnswer("mh-ch7-102", [], "反饥饿；反妥协")), false, "wrong second blank rejected");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.fillParts("mh-x-001").length), 1, "source parentheses are not extra graded blanks");
