@@ -52,7 +52,14 @@
   let aiSeq = 0;
   let aiContext = null;
   let aiAbort = null;
+  let aiMetaCache = null;
+  let aiLocalProbe = null;
+  let aiAnswerCache = null;
+  let quizNavTouch = null;
   const AI_STORE_KEY = "studyhub:v1:ai";
+  const AI_ANSWER_CACHE_KEY = "studyhub:v1:ai-answers";
+  const AI_META_TTL = 90 * 1000;
+  const AI_CACHE_LIMIT = 120;
   const AI_FREE_MODEL = "opencode-zen/deepseek-v4.1-flash-free";
   const AI_DEFAULT = { endpoint: "https://8e3ee4ee32aa19.app.lhr.life/v1/chat/completions", model: AI_FREE_MODEL, key: "" };
   const AI_LEGACY_ENDPOINT = "https://api.deepseek.com/chat/completions";
@@ -953,7 +960,10 @@
       s.answers = (s.answers && typeof s.answers === "object") ? s.answers : {};
       s.draft = (s.draft && typeof s.draft === "object") ? s.draft : { selected: [], value: "" };
       if (!Array.isArray(s.draft.selected)) s.draft.selected = [];
+      s.drafts = (s.drafts && typeof s.drafts === "object" && !Array.isArray(s.drafts)) ? s.drafts : {};
+      s.revealedIds = (s.revealedIds && typeof s.revealedIds === "object" && !Array.isArray(s.revealedIds)) ? s.revealedIds : {};
       s.revealed = !!s.revealed;
+      if (s.revealed && currentId) s.revealedIds[currentId] = true;
       s.correct = Number(s.correct) || 0;
       s.total = Number(s.total) || 0;
       s.skipped = Number(s.skipped) || 0;
@@ -1115,6 +1125,7 @@
       return;
     }
     const route = info.route;
+    if (route !== "quiz") closeQuizNav();
     applyTheme();
     document.body.classList.toggle("in-quiz", route === "quiz" && !!SESSION && !SESSION.done);
     let html = "";
@@ -1440,7 +1451,8 @@
     clearSavedSession();
     return {
       ids: ids.slice(), index: 0, mode: mode, title: title, round: round || null,
-      answers: {}, draft: { selected: [], value: "" }, revealed: false, startedAt: Date.now(), endedAt: 0,
+      answers: {}, draft: { selected: [], value: "" }, drafts: {}, revealed: false, revealedIds: {},
+      startedAt: Date.now(), endedAt: 0,
       elapsed: 0, pausedAt: 0, correct: 0, total: 0, done: false, skipped: 0
     };
   }
@@ -1463,8 +1475,18 @@
     }
   }
   function quizStatusHTML(total) {
-    return '<span class="timer quiz-status"><span>' + (SESSION.index + 1) + ' / ' + total +
-      '</span><span class="clock" id="sessionClock">' + fmtClock(sessionSeconds()) + '</span></span>';
+    return '<span class="timer quiz-status"><button class="quiz-status-btn" type="button" data-action="quiz-nav" aria-label="查看本组全部题目" title="查看全部题目">' + (SESSION.index + 1) + ' / ' + total +
+      '</button><span class="clock" id="sessionClock">' + fmtClock(sessionSeconds()) + '</span></span>';
+  }
+  function quizPagerHTML(total) {
+    const idx = SESSION.index;
+    const atStart = idx <= 0;
+    const atEnd = idx >= total - 1;
+    return '<div class="quiz-pager" role="navigation" aria-label="题目切换">' +
+      '<button class="qp-btn" type="button" data-action="prev-q"' + (atStart ? ' disabled' : '') + '>‹ 上一题</button>' +
+      '<button class="qp-mid" type="button" data-action="quiz-nav" aria-label="查看本组全部题目"><b>题卡 ' + (idx + 1) + ' / ' + total + '</b><small>点开看全部 ' + total + ' 题</small></button>' +
+      '<button class="qp-btn" type="button" data-action="next-q"' + (atEnd ? ' disabled' : '') + '>下一题 ›</button>' +
+      '</div>';
   }
   function sessionTick() {
     const el = document.getElementById("sessionClock");
@@ -1487,6 +1509,7 @@
     let h = '<div class="quiz-wrap read-wrap clean-quiz">';
     h += '<div class="quiz-top"><button class="back" type="button" data-action="exit-quiz" aria-label="退出本次练习">‹</button><div class="meta"><b>看题背答案</b></div>' + quizStatusHTML(total) + '</div>';
     h += '<div class="quiz-progress"><i style="width:' + pct(SESSION.index, total) + '%"></i></div>';
+    h += quizPagerHTML(total);
     h += '<div class="q-card read-card">';
     if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
     if (q.material) h += '<div class="read-material">' + esc(q.material).replace(/\n/g, "<br>") + '</div>';
@@ -1558,6 +1581,7 @@
     let h = '<div class="quiz-wrap clean-quiz">';
     h += '<div class="quiz-top"><button class="back" type="button" data-action="exit-quiz" aria-label="退出本次练习">‹</button><div class="meta"><b>' + esc(modeText) + '</b></div>' + quizStatusHTML(total) + '</div>';
     h += '<div class="quiz-progress"><i style="width:' + pct(SESSION.index + (marked ? 1 : 0), total) + '%"></i></div>';
+    h += quizPagerHTML(total);
     h += '<div class="q-card">';
     if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
     if (q.material) h += '<div class="card2" style="margin-bottom:10px;font-size:14px;line-height:1.8">' + ((q.noAnnotate || !marked) ? esc(q.material).replace(/\n/g, "<br>") : annotate(q.material)) + '</div>';
@@ -1632,6 +1656,9 @@
       render();
     } else {
       SESSION.revealed = true;
+      SESSION.revealedIds = SESSION.revealedIds || {};
+      SESSION.revealedIds[q.id] = true;
+      saveSession();
       render();
     }
   }
@@ -1642,10 +1669,111 @@
     a.ok = !!ok;
     a.revealed = true;
     SESSION.answers[q.id] = a;
+    if (SESSION.revealedIds) delete SESSION.revealedIds[q.id];
     SESSION.correct += ok ? 1 : 0;
     SESSION.total += 1;
     recordAnswer(q, !!ok, SESSION.mode === "round" ? SESSION.round : null);
     render();
+  }
+  function rememberCurrentDraft() {
+    if (!SESSION) return;
+    if (!SESSION.drafts || typeof SESSION.drafts !== "object") SESSION.drafts = {};
+    if (!SESSION.revealedIds || typeof SESSION.revealedIds !== "object") SESSION.revealedIds = {};
+    const q = currentItem();
+    if (!q) return;
+    if (SESSION.answers[q.id]) return;
+    const d = SESSION.draft || { selected: [], value: "" };
+    const selected = arr(d.selected).slice();
+    const value = str(d.value);
+    if (selected.length || value) SESSION.drafts[q.id] = { selected: selected, value: value };
+    else delete SESSION.drafts[q.id];
+    if (SESSION.revealed) SESSION.revealedIds[q.id] = true;
+  }
+  function hydrateCurrentQuestion() {
+    if (!SESSION) return;
+    const q = currentItem();
+    if (!q) { SESSION.draft = { selected: [], value: "" }; SESSION.revealed = false; return; }
+    if (SESSION.answers[q.id]) {
+      SESSION.draft = { selected: [], value: "" };
+      SESSION.revealed = false;
+      return;
+    }
+    const d = SESSION.drafts && SESSION.drafts[q.id];
+    SESSION.draft = d && typeof d === "object" ? { selected: arr(d.selected).slice(), value: str(d.value) } : { selected: [], value: "" };
+    SESSION.revealed = !!(SESSION.revealedIds && SESSION.revealedIds[q.id]);
+  }
+  function moveToQuestion(target) {
+    if (!SESSION) return;
+    const total = SESSION.ids.length;
+    if (!total) return;
+    const next = clamp(Number(target) || 0, 0, total - 1);
+    rememberCurrentDraft();
+    SESSION.index = next;
+    hydrateCurrentQuestion();
+    saveSession();
+  }
+  function stepQuestion(delta) {
+    if (!SESSION || SESSION.done) return;
+    const target = SESSION.index + Number(delta || 0);
+    if (target < 0) { toast("已经是第一题"); return; }
+    if (target >= SESSION.ids.length) { toast("已经是最后一题"); return; }
+    closeQuizNav();
+    moveToQuestion(target);
+    render();
+  }
+  function jumpToQuestion(index) {
+    if (!SESSION || SESSION.done) return;
+    const target = clamp(Number(index) || 0, 0, SESSION.ids.length - 1);
+    closeQuizNav();
+    if (target === SESSION.index) return;
+    moveToQuestion(target);
+    render();
+  }
+  function quizQuestionStatus(q, idx) {
+    if (!q) return { cls: "todo", label: "未答" };
+    if (SESSION.mode === "read") return { cls: idx === SESSION.index ? "current" : "todo", label: idx === SESSION.index ? "当前" : "待复习" };
+    const a = SESSION.answers && SESSION.answers[q.id];
+    if (a) return { cls: a.ok ? "ok" : "bad", label: a.ok ? "答对" : "答错" };
+    if ((SESSION.revealedIds && SESSION.revealedIds[q.id]) || (idx === SESSION.index && SESSION.revealed)) return { cls: "seen", label: "已看答案" };
+    if (SESSION.mode === "round" && SESSION.round && state && state.rounds && state.rounds[SESSION.round] && state.rounds[SESSION.round].done && state.rounds[SESSION.round].done[q.id] === "skipped") {
+      return { cls: "skip", label: "跳过" };
+    }
+    if (idx === SESSION.index) return { cls: "current", label: "当前" };
+    return { cls: "todo", label: "未答" };
+  }
+  function openQuizNav() {
+    if (!SESSION) return;
+    const sheet = document.getElementById("quizNavSheet");
+    const body = document.getElementById("quizNavBody");
+    const summary = document.getElementById("quizNavSummary");
+    if (!sheet || !body) return;
+    const total = SESSION.ids.length;
+    let answered = 0;
+    let right = 0;
+    let seen = 0;
+    const items = SESSION.ids.map(function (id, idx) {
+      const q = ITEM_BY_ID.get(id);
+      const st = quizQuestionStatus(q, idx);
+      const a = SESSION.answers && SESSION.answers[id];
+      if (a) { answered++; if (a.ok) right++; }
+      if (st.cls === "seen") seen++;
+      const stem = q ? str(q.stem).replace(/\s+/g, " ").trim() : "（题目缺失）";
+      const short = stem.length > 34 ? stem.slice(0, 34) + "…" : stem;
+      return '<button class="qn-item ' + st.cls + (idx === SESSION.index ? " current" : "") + '" type="button" data-action="jump-q" data-index="' + idx + '"' + (idx === SESSION.index ? ' aria-current="true"' : '') + '>' +
+        '<span class="qn-num">' + (idx + 1) + '</span>' +
+        '<span class="qn-stem">' + esc(short) + '</span>' +
+        '<span class="qn-state">' + esc(st.label) + '</span></button>';
+    }).join("");
+    if (summary) {
+      summary.textContent = "共 " + total + " 题 · 已答 " + answered + (SESSION.mode !== "read" ? "（答对 " + right + "）" : "") +
+        (seen ? " · 已看答案 " + seen : "") + " · 未答 " + Math.max(0, total - answered) + " · 点任意题直接跳转";
+    }
+    body.innerHTML = items;
+    sheet.hidden = false;
+  }
+  function closeQuizNav() {
+    const sheet = document.getElementById("quizNavSheet");
+    if (sheet) sheet.hidden = true;
   }
   function skipCurrent() {
     const q = currentItem();
@@ -1665,9 +1793,7 @@
       render();
       return;
     }
-    SESSION.index += 1;
-    SESSION.draft = { selected: [], value: "" };
-    SESSION.revealed = false;
+    moveToQuestion(SESSION.index + 1);
     render();
   }
   function exitQuiz() {
@@ -2459,18 +2585,26 @@
     }
     return next();
   }
+  function applyAIMeta(current, currentModel, meta) {
+    let endpoint = current;
+    let model = currentModel;
+    const remoteEndpoint = str(meta && meta.endpoint).trim().replace(/\/+$/, "");
+    if (remoteEndpoint && isTunnelEndpoint(remoteEndpoint) && /\/v1\/chat\/completions$/i.test(remoteEndpoint)) endpoint = remoteEndpoint;
+    const remoteModel = str(meta && meta.model).trim();
+    if (remoteModel && /^[A-Za-z0-9_.:/-]{2,120}$/.test(remoteModel) && currentModel === AI_DEFAULT.model) model = remoteModel;
+    return { endpoint: endpoint, model: model };
+  }
   function resolveAITarget(cfg, forceFresh) {
     const current = str(cfg.endpoint || AI_DEFAULT.endpoint).trim() || AI_DEFAULT.endpoint;
     const currentModel = str(cfg.model || AI_DEFAULT.model).trim() || AI_DEFAULT.model;
     if (!isAutoAIEndpoint(current)) return Promise.resolve({ endpoint: current, model: currentModel });
+    if (forceFresh) aiMetaCache = null;
+    if (!forceFresh && aiMetaCache && aiMetaCache.cfgKey === current && Date.now() - aiMetaCache.at < AI_META_TTL) {
+      return Promise.resolve(applyAIMeta(current, currentModel, aiMetaCache.meta));
+    }
     return fetchAIMeta(forceFresh ? 6000 : 5000).then(function (meta) {
-      let endpoint = current;
-      let model = currentModel;
-      const remoteEndpoint = str(meta && meta.endpoint).trim().replace(/\/+$/, "");
-      if (remoteEndpoint && isTunnelEndpoint(remoteEndpoint) && /\/v1\/chat\/completions$/i.test(remoteEndpoint)) endpoint = remoteEndpoint;
-      const remoteModel = str(meta && meta.model).trim();
-      if (remoteModel && /^[A-Za-z0-9_.:/-]{2,120}$/.test(remoteModel) && currentModel === AI_DEFAULT.model) model = remoteModel;
-      return { endpoint: endpoint, model: model };
+      if (meta) aiMetaCache = { meta: meta, at: Date.now(), cfgKey: current };
+      return applyAIMeta(current, currentModel, meta);
     });
   }
   function aiFormConfig() {
@@ -2507,35 +2641,259 @@
     } else {
       lines.push("请用通俗易懂的话解释：为什么选这个答案？不要复述题干，要讲清关键概念和其他选项为什么不对。");
     }
-    lines.push("控制在 180 字左右，像老师给同学讲题一样具体。");
+    lines.push("请严格按下面格式输出，不要输出 Markdown 代码块、不要寒暄、不要展示思考过程：\n**一句话结论**：...\n**为什么对 / 为什么错**：...\n**其他选项为什么错**：...\n**易错点 / 记忆口诀**：...");
+    lines.push("说明：客观题在“其他选项为什么错”下面逐项写 A/B/C/D，对的标 ✅、错的标 ❌；非客观题可省略这一栏。每个小标题下最多 2 句话，总字数控制在 180 字以内，像老师给同学讲题一样通俗具体。");
     return lines.join("\n\n");
   }
-  function requestAI(cfg, messages, signal) {
+  function renderAIQuickCard(q) {
+    if (!q) return "";
+    const ansText = str(correctAnswerText(q));
+    const shortAns = ansText.length > 96 ? ansText.slice(0, 96) + "…" : ansText;
+    let h = '<div class="aiq-row aiq-ans"><span class="aiq-badge ok">✓ 正确答案</span><span class="aiq-val">' + esc(shortAns) + '</span></div>';
+    const sel = selectedForAI(q.id);
+    if (isObjective(q.type) && sel.length) {
+      const a = SESSION && SESSION.answers ? SESSION.answers[q.id] : null;
+      const right = !!(a && a.ok);
+      h += '<div class="aiq-row"><span class="aiq-badge ' + (right ? "ok" : "bad") + '">' + (right ? "✓ 你选对了" : "✗ 你的选择") + '</span><span class="aiq-val">' + esc(sel.join("、")) + '</span></div>';
+      if (!right) h += '<div class="aiq-tip">先看「为什么错」，再看正确项为什么对、其他选项为什么不选。</div>';
+    }
+    return h;
+  }
+  function renderAIRich(text, q) {
+    const raw = str(text).replace(/\r\n/g, "\n").trim();
+    if (!raw) return "";
+    const safe = esc(raw);
+    const lines = safe.split("\n");
+    const correctSet = q && isObjective(q.type) ? answerLetters(q) : [];
+    let html = "";
+    let list = [];
+    function inline(s) {
+      return s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
+    }
+    function flushList() {
+      if (!list.length) return;
+      html += '<div class="ai-list">' + list.join("") + '</div>';
+      list = [];
+    }
+    lines.forEach(function (lineRaw) {
+      const line = lineRaw.trim();
+      if (!line) { flushList(); return; }
+      const opt = line.match(/^(?:[-*•]\s*)?(?:\*\*)?([A-F])(?:\*\*)?\s*[\.、:：．]\s*(.+)$/);
+      if (opt && q && isObjective(q.type)) {
+        flushList();
+        const key = opt[1];
+        const body = opt[2];
+        const explicitWrong = /❌|✗/.test(body);
+        const explicitRight = /✅|✓/.test(body);
+        const isRight = explicitWrong ? false : (explicitRight || correctSet.indexOf(key) >= 0);
+        html += '<div class="ai-opt-row ' + (isRight ? "is-right" : "is-wrong") + '"><span class="ai-opt-key">' + key + '</span><span class="ai-opt-txt">' + inline(body) + '</span><span class="ai-opt-mark">' + (isRight ? "✓" : "✗") + '</span></div>';
+        return;
+      }
+      let heading = "";
+      let rest = "";
+      const hash = line.match(/^#{1,4}\s*(.+)$/);
+      if (hash) { heading = hash[1].replace(/^[*_`]+|[*_`]+$/g, ""); }
+      else {
+        const boldLead = line.match(/^\*\*([^*]{2,24})\*\*\s*[:：]?\s*(.*)$/);
+        const bracketLead = line.match(/^【([^】]{2,24})】\s*[:：]?\s*(.*)$/);
+        if (boldLead) { heading = boldLead[1]; rest = boldLead[2]; }
+        else if (bracketLead) { heading = bracketLead[1]; rest = bracketLead[2]; }
+      }
+      if (heading) {
+        flushList();
+        if (rest && /^[（(].*(客观题|非客观题|小标题|字数|逐项写)/.test(rest)) rest = "";
+        let icon = "💡", cls = "tip";
+        if (/结论|答案|一句话/.test(heading)) { icon = "🎯"; cls = "concl"; }
+        else if (/为什么对|正确|为什么选/.test(heading)) { icon = "✅"; cls = "good"; }
+        else if (/错|不对|不选|排除/.test(heading)) { icon = "❌"; cls = "bad"; }
+        else if (/口诀|记忆|易错|提醒|窍门/.test(heading)) { icon = "📌"; cls = "memo"; }
+        html += '<div class="ai-sec-head ' + cls + '"><span class="ai-sec-ico">' + icon + '</span><b>' + inline(heading) + '</b></div>';
+        if (rest) html += '<p class="ai-p ai-sec-rest">' + inline(rest) + '</p>';
+        return;
+      }
+      const bullet = line.match(/^(?:[-*•]|\d+[\.、)])\s+(.+)$/);
+      if (bullet) {
+        const mark = bullet[1].match(/^(✅|❌|✓|✗)/);
+        list.push('<div class="ai-li' + (mark ? " marked" : "") + '"><span class="ai-li-dot">•</span><span>' + inline(bullet[1]) + '</span></div>');
+        return;
+      }
+      flushList();
+      html += '<p class="ai-p">' + inline(line) + '</p>';
+    });
+    flushList();
+    return html || '<p class="ai-p">' + inline(safe) + '</p>';
+  }
+  function simpleHash(text) {
+    let h = 5381;
+    const s = str(text);
+    for (let i = 0; i < s.length; i++) h = ((h << 5) + h) ^ s.charCodeAt(i);
+    return (h >>> 0).toString(36);
+  }
+  function aiCacheKey(cfg, q) {
+    const source = isAutoAIEndpoint(cfg.endpoint) ? "free" : (str(cfg.endpoint) + "|" + str(cfg.model));
+    return source + "|" + (ACTIVE_SUBJECT ? ACTIVE_SUBJECT.id : "") + "|" + q.id + "|" + simpleHash(aiPrompt(q));
+  }
+  function loadAIAnswerCache() {
+    if (aiAnswerCache) return aiAnswerCache;
+    try {
+      const raw = JSON.parse(localStorage.getItem(AI_ANSWER_CACHE_KEY) || "{}");
+      aiAnswerCache = raw && typeof raw === "object" && raw.items && typeof raw.items === "object" ? raw : { v: 1, items: {} };
+    } catch (e) { aiAnswerCache = { v: 1, items: {} }; }
+    return aiAnswerCache;
+  }
+  function getCachedAIAnswer(key) {
+    if (!key) return "";
+    const cache = loadAIAnswerCache();
+    const row = cache.items[key];
+    return row && str(row.text).trim() ? str(row.text) : "";
+  }
+  function saveCachedAIAnswer(key, text) {
+    const clean = str(text).trim();
+    if (!key || !clean) return;
+    const cache = loadAIAnswerCache();
+    cache.items[key] = { text: clean, at: Date.now() };
+    const keys = Object.keys(cache.items);
+    if (keys.length > AI_CACHE_LIMIT) {
+      keys.sort(function (a, b) { return (Number(cache.items[a].at) || 0) - (Number(cache.items[b].at) || 0); });
+      keys.slice(0, keys.length - AI_CACHE_LIMIT).forEach(function (k) { delete cache.items[k]; });
+    }
+    try { localStorage.setItem(AI_ANSWER_CACHE_KEY, JSON.stringify(cache)); } catch (e) { /* storage may be full */ }
+  }
+  function probeLocalAI() {
+    if (aiLocalProbe && Date.now() - aiLocalProbe.at < 30000) return Promise.resolve(aiLocalProbe.ok);
+    if (typeof fetch !== "function" || typeof AbortController === "undefined") return Promise.resolve(false);
+    const healthUrl = AI_LOCAL_ENDPOINT.replace(/\/v1\/chat\/completions$/, "/health");
+    const ctl = new AbortController();
+    const timer = setTimeout(function () { try { ctl.abort(); } catch (e) { /* ignore */ } }, 700);
+    return fetch(healthUrl, { mode: "no-cors", cache: "no-store", signal: ctl.signal }).then(function () {
+      clearTimeout(timer);
+      aiLocalProbe = { ok: true, at: Date.now() };
+      return true;
+    }).catch(function () {
+      clearTimeout(timer);
+      aiLocalProbe = { ok: false, at: Date.now() };
+      return false;
+    });
+  }
+  function requestAI(cfg, messages, signal, onDelta) {
+    const streaming = typeof onDelta === "function";
+    let sawDelta = false;
     function call(endpoint, model) {
+      sawDelta = false;
       return fetch(endpoint, {
         method: "POST",
         headers: cfg.key ? { "Content-Type": "application/json", "Authorization": "Bearer " + cfg.key } : { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: model, messages: messages, temperature: 0.2, stream: false }),
+        body: JSON.stringify({ model: model, messages: messages, temperature: 0.2, stream: streaming }),
         signal: signal
       }).then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (data) {
-          if (!r.ok) {
-            const d = data && data.error && data.error.message;
-            const err = new Error(d || ("接口返回 HTTP " + r.status));
+        if (!r.ok) {
+          return r.text().catch(function () { return ""; }).then(function (raw) {
+            let detail = "";
+            try { const j = JSON.parse(raw); detail = j && j.error && j.error.message; } catch (e) { /* non-json error body */ }
+            const err = new Error(detail || ("接口返回 HTTP " + r.status));
             err.status = r.status;
             throw err;
+          });
+        }
+        const ct = ((r.headers && r.headers.get && r.headers.get("content-type")) || "").toLowerCase();
+        const isSSE = ct.indexOf("text/event-stream") >= 0;
+        if (streaming && isSSE && r.body && r.body.getReader) {
+          const reader = r.body.getReader();
+          const decoder = typeof TextDecoder !== "undefined" ? new TextDecoder() : null;
+          let buf = "";
+          let text = "";
+          let streamDone = false;
+          function handleLine(line) {
+            line = line.trim();
+            if (!line || line.indexOf("data:") !== 0) return;
+            const payload = line.slice(5).trim();
+            if (!payload) return;
+            if (payload === "[DONE]") { streamDone = true; return; }
+            let j;
+            try { j = JSON.parse(payload); } catch (e) { return; }
+            if (j && j.error) throw new Error((j.error && j.error.message) || "AI 接口返回错误");
+            const choice = j && j.choices && j.choices[0];
+            const delta = choice && (choice.delta || choice.message);
+            const piece = delta && typeof delta.content === "string" ? delta.content : (choice && typeof choice.text === "string" ? choice.text : "");
+            if (piece) {
+              text += piece;
+              sawDelta = true;
+              onDelta(text);
+            }
           }
-          const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
-          if (!text) throw new Error("接口没有返回内容");
-          return String(text).trim();
+          function finishStream() {
+            const finalText = text.trim();
+            if (!finalText) throw new Error("接口没有返回内容");
+            return finalText;
+          }
+          function pump() {
+            return reader.read().then(function (res) {
+              if (res.done) {
+                if (buf.trim()) handleLine(buf);
+                return finishStream();
+              }
+              if (decoder) buf += decoder.decode(res.value, { stream: true });
+              else buf += String.fromCharCode.apply(null, res.value);
+              let idx;
+              while ((idx = buf.indexOf("\n")) >= 0) {
+                const line = buf.slice(0, idx);
+                buf = buf.slice(idx + 1);
+                handleLine(line);
+                if (streamDone) break;
+              }
+              if (streamDone) {
+                try { reader.cancel(); } catch (e) { /* ignore */ }
+                return finishStream();
+              }
+              return pump();
+            });
+          }
+          return pump();
+        }
+        return r.text().then(function (raw) {
+          let data = null;
+          try { data = JSON.parse(raw); } catch (e) { /* maybe SSE without content-type */ }
+          if (data) {
+            const text = data && data.choices && data.choices[0] && data.choices[0].message && data.choices[0].message.content;
+            if (!text) throw new Error("接口没有返回内容");
+            const clean = String(text).trim();
+            if (streaming) { sawDelta = true; onDelta(clean); }
+            return clean;
+          }
+          if (streaming && /^\s*data:/m.test(raw)) {
+            let text = "";
+            raw.split(/\r?\n/).forEach(function (line) {
+              line = line.trim();
+              if (!line || line.indexOf("data:") !== 0) return;
+              const payload = line.slice(5).trim();
+              if (!payload || payload === "[DONE]") return;
+              try {
+                const j = JSON.parse(payload);
+                const choice = j && j.choices && j.choices[0];
+                const delta = choice && (choice.delta || choice.message);
+                const piece = delta && typeof delta.content === "string" ? delta.content : (choice && typeof choice.text === "string" ? choice.text : "");
+                if (piece) text += piece;
+              } catch (e) { /* skip malformed line */ }
+            });
+            const clean = text.trim();
+            if (!clean) throw new Error("接口没有返回内容");
+            sawDelta = true;
+            onDelta(clean);
+            return clean;
+          }
+          const plain = str(raw).trim();
+          if (!plain) throw new Error("接口没有返回内容");
+          if (streaming) { sawDelta = true; onDelta(plain); }
+          return plain;
         });
       }).catch(function (err) {
         if (err && !err.status && /Failed to fetch|NetworkError|Load failed|fetch failed/i.test(String(err.message || ""))) err.network = true;
+        if (sawDelta) err.partial = true;
         throw err;
       });
     }
     function retryable(err) {
-      return !!(err && (err.network || err.status === 502 || err.status === 503 || err.status === 504));
+      return !!(err && !err.partial && (err.network || err.status === 502 || err.status === 503 || err.status === 504));
     }
     function fallbackLocal(endpoint, model, originalError) {
       if (signal && signal.aborted) return Promise.reject(originalError);
@@ -2543,10 +2901,17 @@
       return call(AI_LOCAL_ENDPOINT, model).catch(function () { throw originalError; });
     }
     const configuredEndpoint = str(cfg.endpoint || AI_DEFAULT.endpoint).trim() || AI_DEFAULT.endpoint;
-    return resolveAITarget(cfg, false).then(function (target) {
+    const autoMode = isAutoAIEndpoint(configuredEndpoint);
+    const configuredModel = str(cfg.model || AI_DEFAULT.model).trim() || AI_DEFAULT.model;
+    const initialTarget = autoMode
+      ? probeLocalAI().then(function (localOk) {
+          return localOk ? { endpoint: AI_LOCAL_ENDPOINT, model: configuredModel } : resolveAITarget(cfg, false);
+        })
+      : resolveAITarget(cfg, false);
+    return initialTarget.then(function (target) {
       return call(target.endpoint, target.model).catch(function (err) {
         if (!retryable(err)) throw err;
-        if (!isAutoAIEndpoint(configuredEndpoint)) return fallbackLocal(target.endpoint, target.model, err);
+        if (!autoMode) return fallbackLocal(target.endpoint, target.model, err);
         return resolveAITarget(cfg, true).then(function (fresh) {
           if (fresh.endpoint && fresh.endpoint !== target.endpoint) {
             return call(fresh.endpoint, fresh.model).catch(function (err2) {
@@ -2565,36 +2930,96 @@
     const el = document.getElementById("aiSheet");
     if (el) el.hidden = true;
   }
-  function openAISheet(qid) {
+  function openAISheet(qid, forceFresh) {
     const q = ITEM_BY_ID.get(qid);
     if (!q) { toast("找不到这道题"); return; }
     if (aiAbort) { try { aiAbort.abort(); } catch (e) { /* ignore */ } aiAbort = null; }
-    aiContext = { qid: qid, seq: ++aiSeq };
+    aiContext = { qid: qid, seq: ++aiSeq, partial: "" };
     const sheet = document.getElementById("aiSheet");
     const body = document.getElementById("aiSheetBody");
     const actions = document.getElementById("aiSheetActions");
     if (!sheet || !body || !actions) return;
+    let answerEl = document.getElementById("aiAnswerText");
+    let quickEl = document.getElementById("aiQuickCard");
+    if (!answerEl) {
+      answerEl = document.createElement("div");
+      answerEl.id = "aiAnswerText";
+      answerEl.className = "ai-answer-text";
+      body.appendChild(answerEl);
+    }
     sheet.hidden = false;
-    body.textContent = "";
+    body.classList.remove("ai-streaming");
+    answerEl.classList.remove("ai-streaming", "ai-error");
+    answerEl.innerHTML = "";
     actions.innerHTML = "";
+    if (quickEl) {
+      quickEl.innerHTML = renderAIQuickCard(q);
+      quickEl.hidden = !quickEl.innerHTML;
+    }
     const cfg = loadAIConfig();
-    body.innerHTML = '<span class="ai-loading">正在思考…</span>';
+    const cacheKey = aiCacheKey(cfg, q);
+    if (!forceFresh) {
+      const cached = getCachedAIAnswer(cacheKey);
+      if (cached) {
+        answerEl.innerHTML = renderAIRich(cached, q);
+        actions.innerHTML = '<span class="ai-meta">本机缓存 · 秒回</span><button class="btn" type="button" data-action="ai-retry">重新生成</button>';
+        return;
+      }
+    }
     const seq = aiContext.seq;
     const controller = window.AbortController ? new AbortController() : null;
     aiAbort = controller;
+    const startedAt = Date.now();
+    let firstDelta = false;
+    const loading = document.createElement("span");
+    loading.className = "ai-loading";
+    const loadingText = document.createElement("span");
+    loadingText.textContent = "正在连接 AI…";
+    const elapsedEl = document.createElement("span");
+    elapsedEl.className = "ai-elapsed";
+    elapsedEl.textContent = "0s";
+    loading.appendChild(loadingText);
+    loading.appendChild(elapsedEl);
+    answerEl.appendChild(loading);
     const timer = setTimeout(function () { if (controller) controller.abort(); }, 60000);
+    const ticker = setInterval(function () {
+      if (!aiContext || aiContext.seq !== seq) return;
+      const sec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
+      elapsedEl.textContent = sec + "s";
+      if (!firstDelta) {
+        if (sec < 4) loadingText.textContent = "正在连接 AI…";
+        else if (sec < 10) loadingText.textContent = "老师正在思考…";
+        else loadingText.textContent = "老师正在组织讲解，马上就好…";
+      }
+    }, 400);
+    function finishTimer() { clearTimeout(timer); clearInterval(ticker); }
     requestAI(cfg, [
       { role: "system", content: "你是一位耐心、严谨的辅导老师，擅长把题目讲得通俗易懂。只解释题目本身，不编造课外事实，不说空话。" },
       { role: "user", content: aiPrompt(q) }
-    ], controller ? controller.signal : undefined).then(function (text) {
-      clearTimeout(timer);
+    ], controller ? controller.signal : undefined, function (text) {
       if (!aiContext || aiContext.seq !== seq) return;
-      body.textContent = text;
-      actions.innerHTML = '<button class="btn" type="button" data-action="ai-retry">再问一次</button>';
+      if (!firstDelta) { firstDelta = true; answerEl.innerHTML = ""; answerEl.classList.add("ai-streaming"); }
+      aiContext.partial = text;
+      answerEl.innerHTML = renderAIRich(text, q);
+    }).then(function (text) {
+      finishTimer();
+      if (!aiContext || aiContext.seq !== seq) return;
+      answerEl.classList.remove("ai-streaming");
+      answerEl.innerHTML = renderAIRich(text, q);
+      saveCachedAIAnswer(cacheKey, text);
+      const sec = ((Date.now() - startedAt) / 1000).toFixed(1).replace(/\.0$/, "");
+      actions.innerHTML = '<span class="ai-meta">用时 ' + sec + ' 秒 · 已缓存，再问秒回</span><button class="btn" type="button" data-action="ai-retry">重新生成</button>';
     }).catch(function (err) {
-      clearTimeout(timer);
+      finishTimer();
       if (!aiContext || aiContext.seq !== seq) return;
-      body.textContent = "请求失败：" + (err && err.name === "AbortError" ? "连接超时" : (err && err.network ? "暂时连不上 AI 服务（免费通道可能离线）" : (err && err.message ? err.message : "请检查 API 设置")));
+      answerEl.classList.remove("ai-streaming");
+      const partial = aiContext.partial ? aiContext.partial.trim() : "";
+      if (partial && err && err.partial) {
+        answerEl.innerHTML = renderAIRich(partial, q) + '<p class="ai-p ai-err-note">（连接中断，回答可能不完整。可以点“重试”再试一次。）</p>';
+      } else {
+        answerEl.classList.add("ai-error");
+        answerEl.textContent = "请求失败：" + (err && err.name === "AbortError" ? "连接超时" : (err && err.network ? "暂时连不上 AI 服务（免费通道可能离线）" : (err && err.message ? err.message : "请检查 API 设置")));
+      }
       actions.innerHTML = '<button class="btn" type="button" data-action="ai-retry">重试</button><button class="btn" type="button" data-action="ai-settings">设置</button>';
     });
   }
@@ -2704,6 +3129,10 @@
       case "submit": submitCurrent(); break;
       case "skip": skipCurrent(); break;
       case "next": advance(); break;
+      case "prev-q": stepQuestion(-1); break;
+      case "next-q": stepQuestion(1); break;
+      case "quiz-nav": openQuizNav(); break;
+      case "jump-q": jumpToQuestion(Number(actEl.getAttribute("data-index"))); break;
       case "self": selfScore(actEl.getAttribute("data-ok") === "1"); break;
       case "exit-quiz": exitQuiz(); break;
       case "start-round": startRound(actEl.getAttribute("data-round")); break;
@@ -2738,7 +3167,7 @@
       case "clear-data": if (window.confirm("清空本机学习进度、错题、导入包和设置？题库文件不受影响。")) { localStorage.removeItem(STORE_KEY); clearSavedSession(); state = defaultState(); SESSION = null; MSESSION = null; rebuildData(); applyTheme(); render(); toast("本机学习数据已清空"); } break;
       case "save-settings": saveSettings(); break;
       case "ask-ai": openAISheet(actEl.getAttribute("data-qid") || ""); break;
-      case "ai-retry": if (aiContext && aiContext.qid) openAISheet(aiContext.qid); break;
+      case "ai-retry": if (aiContext && aiContext.qid) openAISheet(aiContext.qid, true); break;
       case "ai-settings": closeAISheet(); go("settings"); break;
       case "save-ai": saveAISettings(); break;
       case "test-ai": testAIConnection(); break;
@@ -2787,16 +3216,63 @@
     if (t.getAttribute && t.getAttribute("data-action") === "shuffle-toggle") { ui.shuffle = t.checked; return; }
   }
   function handleKeydown(e) {
-    if (e.key !== "Escape") return;
+    if (e.key === "Escape") {
+      const ai = document.getElementById("aiSheet");
+      if (ai && !ai.hidden) { closeAISheet(); return; }
+      const qn = document.getElementById("quizNavSheet");
+      if (qn && !qn.hidden) { closeQuizNav(); return; }
+      closeTerm();
+      return;
+    }
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    const t = e.target;
+    if (t && (/^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName || "") || t.isContentEditable)) return;
+    if (routeInfo().route !== "quiz" || !SESSION || SESSION.done) return;
     const ai = document.getElementById("aiSheet");
-    if (ai && !ai.hidden) { closeAISheet(); return; }
-    closeTerm();
+    if (ai && !ai.hidden) return;
+    const qn = document.getElementById("quizNavSheet");
+    if (qn && !qn.hidden) return;
+    e.preventDefault();
+    stepQuestion(e.key === "ArrowRight" ? 1 : -1);
+  }
+  function handleQuizTouchStart(e) {
+    quizNavTouch = null;
+    if (!e.touches || e.touches.length !== 1) return;
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (!t.closest(".quiz-wrap")) return;
+    if (t.closest("input, textarea, select, .sheet-backdrop, .quiz-pager")) return;
+    const ai = document.getElementById("aiSheet");
+    if (ai && !ai.hidden) return;
+    const qn = document.getElementById("quizNavSheet");
+    if (qn && !qn.hidden) return;
+    if (routeInfo().route !== "quiz" || !SESSION || SESSION.done) return;
+    quizNavTouch = { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now() };
+  }
+  function handleQuizTouchEnd(e) {
+    if (!quizNavTouch) return;
+    const start = quizNavTouch;
+    quizNavTouch = null;
+    if (!e.changedTouches || !e.changedTouches.length) return;
+    const dx = e.changedTouches[0].clientX - start.x;
+    const dy = e.changedTouches[0].clientY - start.y;
+    const dt = Date.now() - start.t;
+    if (dt > 800) return;
+    if (Math.abs(dx) < 56 || Math.abs(dx) < Math.abs(dy) * 1.6) return;
+    stepQuestion(dx < 0 ? 1 : -1);
   }
   function bindEvents() {
     document.addEventListener("click", handleClick);
     document.addEventListener("input", handleInput);
     document.addEventListener("change", handleChange);
     document.addEventListener("keydown", handleKeydown);
+    document.addEventListener("touchstart", handleQuizTouchStart, { passive: true });
+    document.addEventListener("touchend", handleQuizTouchEnd, { passive: true });
+    document.addEventListener("touchcancel", function () { quizNavTouch = null; }, { passive: true });
+    const qn = document.getElementById("quizNavSheet");
+    if (qn) qn.addEventListener("click", function (e) { if (e.target === qn) closeQuizNav(); });
+    const qnClose = document.getElementById("quizNavClose");
+    if (qnClose) qnClose.addEventListener("click", closeQuizNav);
     const tb = document.getElementById("termSheet");
     if (tb) tb.addEventListener("click", function (e) { if (e.target === tb) closeTerm(); });
     const close = document.getElementById("termSheetClose");

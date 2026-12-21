@@ -41,8 +41,22 @@
         <b id="aiSheetTitle">问 AI</b>
         <button id="aiSheetClose" class="sheet-close" type="button" aria-label="关闭">×</button>
       </div>
-      <div id="aiSheetBody" class="sheet-body ai-body"></div>
+      <div id="aiSheetBody" class="sheet-body ai-body">
+        <div id="aiQuickCard" class="ai-quick-card" hidden></div>
+        <div id="aiAnswerText" class="ai-answer-text" aria-live="polite"></div>
+      </div>
       <div id="aiSheetActions" class="btn-row ai-actions"></div>
+    </div>
+  </div>
+
+  <div id="quizNavSheet" class="sheet-backdrop" hidden>
+    <div class="sheet-card quiz-nav-card" role="dialog" aria-modal="true" aria-labelledby="quizNavTitle">
+      <div class="sheet-head">
+        <b id="quizNavTitle">本组题目</b>
+        <button id="quizNavClose" class="sheet-close" type="button" aria-label="关闭">×</button>
+      </div>
+      <div id="quizNavSummary" class="quiz-nav-summary"></div>
+      <div id="quizNavBody" class="quiz-nav-list"></div>
     </div>
   </div>
 

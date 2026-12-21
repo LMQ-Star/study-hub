@@ -82,6 +82,8 @@ const server = http.createServer((req, res) => {
       body: JSON.stringify({ choices: [{ message: { content: content } }] })
     });
   });
+  // 模拟手机/公网环境：阻断本机健康探测，让默认免费模式走 Gist 发现公网入口
+  await page.route("**/health", (route) => route.abort("failed"));
   await page.route(/api\.github\.com\/gists\//, (route) => {
     gistApiCalls++;
     route.fulfill({
@@ -127,6 +129,31 @@ const server = http.createServer((req, res) => {
   await page.click('#tabbar [data-path="quiz"]');
   await page.click('.chapter-btn');
   await page.waitForSelector("#sessionClock");
+  const navInfo = await page.evaluate(() => {
+    const s = window.__MH_TEST__.getSession();
+    return { len: s.ids.length, index: s.index, answered: window.__MH_TEST__.getState().stats.answered };
+  });
+  assert(navInfo.len >= 3, "chapter has enough questions for navigation");
+  await page.click('.qp-btn[data-action="next-q"]');
+  await page.waitForFunction(() => window.__MH_TEST__.getSession().index === 1);
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getState().stats.answered), navInfo.answered, "skipping to next via pager does not count as answered");
+  await page.click('.qp-btn[data-action="prev-q"]');
+  await page.waitForFunction(() => window.__MH_TEST__.getSession().index === 0);
+  await page.click('.qp-mid[data-action="quiz-nav"]');
+  await page.waitForSelector("#quizNavSheet:not([hidden])");
+  assert.strictEqual(await page.locator(".qn-item").count(), navInfo.len, "quiz nav sheet lists all questions");
+  await page.click('.qn-item[data-index="2"]');
+  await page.waitForSelector("#quizNavSheet", { state: "hidden" });
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSession().index), 2, "jump directly to question 3");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getState().stats.answered), navInfo.answered, "jumping does not count as answered");
+  await page.click('.qp-mid[data-action="quiz-nav"]');
+  await page.click('.qn-item[data-index="0"]');
+  await page.waitForSelector("#quizNavSheet", { state: "hidden" });
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSession().index), 0, "jump back to question 1");
+  await page.keyboard.press("ArrowRight");
+  await page.waitForFunction(() => window.__MH_TEST__.getSession().index === 1);
+  await page.keyboard.press("ArrowLeft");
+  await page.waitForFunction(() => window.__MH_TEST__.getSession().index === 0);
   await page.click('.option[data-key="A"]');
   await page.click('[data-action="submit"]');
   await page.waitForTimeout(100);
@@ -142,6 +169,12 @@ const server = http.createServer((req, res) => {
   assert((await page.locator("#aiSheetBody").innerText()).includes("免费额度"), "AI default answer shown without key");
   assert(gistApiCalls > 0, "default AI reads Gist API for latest tunnel");
   assert(chatRequests.length === 1 && chatRequests[0].url === freshTunnelEndpoint, "default AI uses fresh Gist endpoint: " + JSON.stringify(chatRequests));
+  await page.click("#aiSheetClose");
+  await page.click('[data-action="ask-ai"]');
+  await page.waitForSelector("#aiSheet:not([hidden])");
+  await page.waitForFunction(() => document.getElementById("aiSheetActions").textContent.includes("本机缓存"));
+  assert.strictEqual(chatRequests.length, 1, "cached answer reopens without a new request");
+  assert((await page.locator("#aiSheetBody").innerText()).includes("免费额度"), "cached answer still shown");
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
 
@@ -174,12 +207,20 @@ const server = http.createServer((req, res) => {
   assert((await page.locator("#main").innerText()).includes(wrongQ.stem.slice(0, 16)), "wrong book shows missed history question");
   await page.click('#tabbar [data-path="home"]');
 
-  // 模拟 AI 接口：不泄露真实 key，验证弹层与返回内容
+  // 模拟 AI 接口（SSE 流式 + 结构化图文排版）：不泄露真实 key，验证弹层、流式解析与返回内容
   await context.route("**/mock-ai", (route) => {
+    const sse = [
+      'data: {"choices":[{"delta":{"content":"**一句话结论**：这是测试讲解：关键是时间点对应正确项。\\n"}}]}',
+      '',
+      'data: {"choices":[{"delta":{"content":"**其他选项为什么错**：\\n- A：时间点对应正确项 ✅\\n- B：与题干时间不符 ❌\\n"}}]}',
+      '',
+      'data: [DONE]',
+      ''
+    ].join("\n");
     route.fulfill({
       status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({ choices: [{ message: { content: "这是测试讲解：关键是时间点对应正确项。" } }] })
+      headers: { "Content-Type": "text/event-stream; charset=utf-8" },
+      body: sse
     });
   });
   await page.click('#tabbar [data-path="quiz"]');
@@ -197,6 +238,10 @@ const server = http.createServer((req, res) => {
     return b && b.textContent.includes("这是测试讲解");
   });
   assert((await page.locator("#aiSheetBody").innerText()).includes("关键是时间点"), "AI mock answer shown");
+  assert((await page.locator("#aiQuickCard").innerText()).includes("正确答案"), "AI quick answer card shown");
+  assert((await page.locator(".ai-sec-head").count()) >= 2, "AI structured section headers rendered");
+  assert.strictEqual(await page.locator(".ai-opt-row.is-right").count(), 1, "AI correct option card rendered");
+  assert.strictEqual(await page.locator(".ai-opt-row.is-wrong").count(), 1, "AI wrong option card rendered");
   await page.screenshot({ path: path.join(OUT, "ai-sheet.png"), fullPage: true });
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
@@ -322,6 +367,7 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector(".chapter-btn");
   await page.click(".chapter-btn");
   await page.waitForSelector("#sessionClock");
+  await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai-answers"));
   await page.click('.option[data-key="A"]');
   await page.click('[data-action="submit"]');
   await page.waitForSelector('[data-action="ask-ai"]');

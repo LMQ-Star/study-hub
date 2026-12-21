@@ -21,14 +21,16 @@
 - 两个科目共用同一套刷题、错题本、教材、词条、模拟考、番茄钟、备份导入功能；没有历史专属模块的科目会自动隐藏对应入口。
 - 刷题每批 20 题，未做完退出后首页会出现“继续上次”；错题答题时立即写入错题本。
 - 解析只保留真正有信息量的内容，模板化的“先分点作答/先记住答案”和空占位不显示；每道题都可在答完后点“问 AI”用通俗的话再讲一遍。
+- 刷题不会的题不用硬做：题目顶部可点“上一题 / 下一题”、点“题卡 N / 20”查看整组题目和状态并任意跳转；手机可左右滑动切题，电脑可用方向键 ← → 切题。未答题直接切走不会被算作答错或跳过，回来时草稿仍保留。
+- 问 AI 会流式输出（先出字再逐步补全），同一道题同一配置的讲解会缓存在本机，再次点“问 AI”秒回；点“重新生成”才会重新请求。回答按“一句话结论 / 为什么对错 / 其他选项为什么错 / 易错点或口诀”排版，正确选项绿色 ✓、错误选项红色 ✗，顶部还有正确答案和你的选择速览卡。
 - 问 AI 默认使用 OpenCode 的 DeepSeek V4.1 Flash 免费模型（`opencode-zen/deepseek-v4.1-flash-free`），经本机小喜鹊 `127.0.0.1:3425` → ai-hub `127.0.0.1:8899` → 免费 `localhost.run` HTTPS 隧道转发；浏览器默认不需要 API Key。
-- 手机和电脑使用免费 AI 时，网页会自动读取公开 Gist 里发布的最新隧道入口，**无需手动改地址**；电脑端公网失败时还会自动回退本机 `http://127.0.0.1:8899/v1/chat/completions`。旧版匿名 Serveo 地址（`*.serveousercontent.com`）已废弃，无 Key 的旧配置会自动迁回免费默认；用户自行填写的 DeepSeek 地址/模型/Key 会保留。
+- 手机和电脑使用免费 AI 时，网页会自动读取公开 Gist 里发布的最新隧道入口，**无需手动改地址**；当前页面会短暂缓存已解析的入口（90 秒），避免每次点“问 AI”都重复查询。电脑端会先快速探测本机 `http://127.0.0.1:8899/health`，能连上时直接走本机（绕开公网隧道，通常更快），探测不到再走公网；公网失败时也会自动回退本机 `http://127.0.0.1:8899/v1/chat/completions`。旧版匿名 Serveo 地址（`*.serveousercontent.com`）已废弃，无 Key 的旧配置会自动迁回免费默认；用户自行填写的 DeepSeek 地址/模型/Key 会保留。
 - 题库内容不是南华大学官方期末真题；解析为自拟，模拟卷是按 100 分制搭建的练习结构，具体题型和分值以任课老师为准。
 
 ## 问 AI 免费入口与保活
 
 - **稳定入口**：由 `tools/ai-bridge.ps1` 管理的免费 HTTPS 隧道（localhost.run，`https://<随机>.app.lhr.life`），不再使用 10 分钟就会过期的 Serveo 匿名隧道。免费域名在断线或轮换后会变化，脚本会把最新地址发布到公开 Gist `aacfa442254b722d06b78f4ff05e5d86` 的 `ai-endpoint.json`（只包含 endpoint/model/provider/updatedAt，不含任何密钥）。
-- **网页如何发现新入口**：`app.js` 的 `resolveAITarget()` 在免费默认模式下优先请求 `https://api.github.com/gists/aacfa442254b722d06b78f4ff05e5d86`（GitHub API 无 CDN 缓存），失败时回退到 raw 地址；请求失败会刷新发现并重试一次，仍失败且在本机时回退 `http://127.0.0.1:8899/v1/chat/completions`。
+- **网页如何发现新入口**：`app.js` 的 `resolveAITarget()` 在免费默认模式下优先请求 `https://api.github.com/gists/aacfa442254b722d06b78f4ff05e5d86`（GitHub API 无 CDN 缓存），失败时回退到 raw 地址；请求失败会刷新发现并重试一次，仍失败且在本机时回退 `http://127.0.0.1:8899/v1/chat/completions`。电脑端每次问 AI 前还会用 0.7 秒超时探测本机 `/health`，本机可用就直接走本机，不必经过可能被免费隧道限速的公网链路。
 - **运行依赖**：
   - 本机小喜鹊（Magpie），监听 `127.0.0.1:3425`；
   - ai-hub 反代：`E:\deepseek-harness\default-workspace\ai-hub`，`config.json` 中 `magpie` 启用、`cors_origins` 含 `https://lmq-star.github.io`，`hub/relay.py` 保留 CORS/OPTIONS 处理并监听 `127.0.0.1:8899`；
@@ -108,7 +110,7 @@ npm run verify
 
 也可以单独运行 `node tools\check-data.js`、`node tools\smoke.js`、`node tools\test-migration.js`。
 
-- `tools/smoke.js`：科目中心 → 历史首页/刷题 → 退出并刷新后继续上次 → 错题本 → 免费 AI 通过 Gist API 发现最新入口 → 自定义 AI 接口 → 科目中心 → 解剖首页/刷题 → 教材页 → 全部题库 → 模拟考 → AI 设置（默认地址、旧 Serveo 迁移、保留自定义 DeepSeek 配置）→ 电脑端公网失败回退 `127.0.0.1:8899`；检查两科存储 key 隔离、解析过滤、进度恢复、移动端无横向溢出、无控制台错误。截图在 `test-results/`。
+- `tools/smoke.js`：科目中心 → 历史首页/刷题 → 上一题/下一题/题卡总览跳转（未答不计作答）→ 退出并刷新后继续上次 → 错题本 → 免费 AI 通过 Gist API 发现最新入口、缓存秒回 → 自定义 AI 接口（SSE 流式与结构化图文排版）→ 科目中心 → 解剖首页/刷题 → 教材页 → 全部题库 → 模拟考 → AI 设置（默认地址、旧 Serveo 迁移、保留自定义 DeepSeek 配置）→ 电脑端公网失败回退 `127.0.0.1:8899`；检查两科存储 key 隔离、解析过滤、进度恢复、移动端无横向溢出、无控制台错误。截图在 `test-results/`。
 - `tools/test-migration.js`：写入旧历史/旧解剖本地状态，断言迁移后各归其位、重载后不丢、切换科目不串进度。
 
 ## 新增一个科目
