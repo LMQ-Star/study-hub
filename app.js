@@ -2806,6 +2806,7 @@
         if (boldLead) { heading = boldLead[1]; rest = boldLead[2]; }
         else if (bracketLead) { heading = bracketLead[1]; rest = bracketLead[2]; }
       }
+      heading = heading.replace(/^[^\u4e00-\u9fa5A-Za-z0-9]+/u, "").trim();
       if (heading) {
         flushList();
         if (!figInserted && headingCount >= 2) {
