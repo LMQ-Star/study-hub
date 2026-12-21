@@ -2188,6 +2188,7 @@
     const value = answered ? a.value : SESSION.draft.value;
     const total = SESSION.ids.length;
     const isLast = SESSION.index >= total - 1;
+    const instant = q.type === "single" || q.type === "judge";
     const modeText = SESSION.mode === "round" ? "第 " + SESSION.round + " 轮" : SESSION.title;
     const marked = answered || SESSION.revealed;
     let h = '<div class="quiz-wrap clean-quiz">';
@@ -2236,9 +2237,9 @@
     }
     h += renderAIFigures(q);
     if (SESSION.mode === "round" && !answered && !SESSION.revealed) {
-      h += '<div class="quiz-actions"><button class="btn ghost" type="button" data-action="skip">跳过</button><button class="btn primary" type="button" data-action="submit">提交答案</button></div>';
+      h += '<div class="quiz-actions' + (instant ? " single" : "") + '"><button class="btn ghost" type="button" data-action="skip">跳过</button>' + (instant ? "" : '<button class="btn primary" type="button" data-action="submit">提交答案</button>') + '</div>';
     } else if (!answered && !SESSION.revealed) {
-      h += '<div class="quiz-actions single"><button class="btn primary" type="button" data-action="submit">' + (q.type === "fill" ? "提交答案" : (isObjective(q.type) ? "提交答案" : "查看参考答案")) + '</button></div>';
+      if (!instant) h += '<div class="quiz-actions single"><button class="btn primary" type="button" data-action="submit">' + (q.type === "fill" ? "提交答案" : (isObjective(q.type) ? "提交答案" : "查看参考答案")) + '</button></div>';
     } else {
       h += '<div class="quiz-actions single"><button class="btn primary" type="button" data-action="next">' + (isLast ? (SESSION.mode === "round" ? "完成本轮" : "查看结果") : "下一题") + '</button></div>';
     }
@@ -3895,10 +3896,11 @@
         if (q.type === "multi") {
           const i = SESSION.draft.selected.indexOf(key);
           if (i >= 0) SESSION.draft.selected.splice(i, 1); else SESSION.draft.selected.push(key);
-        } else {
-          SESSION.draft.selected = [key];
+          render(); break;
         }
-        render(); break;
+        SESSION.draft.selected = [key];
+        // 单选/判断：点选项即提交，不再需要滑到底部点“提交答案”。
+        submitCurrent(); break;
       }
       case "submit": submitCurrent(); break;
       case "skip": skipCurrent(); break;

@@ -169,7 +169,7 @@ const server = http.createServer((req, res) => {
     return wrong;
   });
   await page.click('.option[data-key="' + firstHist + '"]');
-  await page.click('[data-action="submit"]');
+  if (await page.locator('[data-action="submit"]').count()) await page.click('[data-action="submit"]');
   await page.waitForTimeout(100);
   const historyAnswered = await page.evaluate(() => window.__MH_TEST__.getState().stats.answered);
   assert(historyAnswered >= 1, "history answer saved");
@@ -218,7 +218,7 @@ const server = http.createServer((req, res) => {
   });
   if (["single", "multi", "judge"].includes(wrongQ.type)) {
     await page.click('.option[data-key="' + wrongQ.wrong + '"]');
-    await page.click('[data-action="submit"]');
+    if (await page.locator('[data-action="submit"]').count()) await page.click('[data-action="submit"]');
     await page.waitForTimeout(100);
     assert(await page.evaluate((id) => !!window.__MH_TEST__.getState().wrong[id], wrongQ.id), "wrong answer saved to wrong book");
   }
@@ -269,7 +269,7 @@ const server = http.createServer((req, res) => {
     return choices.find((x) => !letters.includes(x)) || "A";
   });
   await page.click('.option[data-key="' + histAiWrong + '"]');
-  await page.click('[data-action="submit"]');
+  if (await page.locator('[data-action="submit"]').count()) await page.click('[data-action="submit"]');
   await page.waitForSelector('[data-action="ask-ai"]');
   await page.waitForSelector(".q-card .ai-figure");
   await page.locator(".q-card .ai-figure").first().scrollIntoViewIfNeeded();
@@ -341,7 +341,7 @@ const server = http.createServer((req, res) => {
   await page.click('.chapter-btn');
   await page.waitForSelector("#sessionClock");
   await page.click('.option[data-key="B"]');
-  await page.click('[data-action="submit"]');
+  if (await page.locator('[data-action="submit"]').count()) await page.click('[data-action="submit"]');
   await page.waitForSelector(".q-card .ai-figure", { timeout: 8000 });
   assert(await page.locator(".feedback.bad").count() === 1, "wrong answer stays on question with explanation");
   assert(await page.locator(".q-card .ai-figure").count() >= 1, "anatomy question shows textbook figure");
@@ -359,8 +359,8 @@ const server = http.createServer((req, res) => {
   await page.click('#tabbar [data-path="quiz"]');
   await page.click('.chapter-btn');
   await page.waitForSelector("#sessionClock");
+  assert.strictEqual(await page.locator('[data-action="submit"]').count(), 0, "single/judge has no bottom submit button");
   await page.click('.option[data-key="A"]');
-  await page.click('[data-action="submit"]');
   await page.waitForFunction(() => {
     const s = window.__MH_TEST__.getSession();
     return s && s.index === 1;
@@ -495,7 +495,7 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector("#sessionClock");
   await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai-answers-v2"));
   await page.click('.option[data-key="A"]');
-  await page.click('[data-action="submit"]');
+  if (await page.locator('[data-action="submit"]').count()) await page.click('[data-action="submit"]');
   await page.waitForSelector('[data-action="ask-ai"]');
   await page.click('[data-action="ask-ai"]');
   await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("本地 8899 回退"));
