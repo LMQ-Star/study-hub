@@ -275,13 +275,13 @@ const server = http.createServer((req, res) => {
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.key), "studyhub:v1:anatomy", "anatomy store key");
   await page.screenshot({ path: path.join(OUT, "anatomy-home.png"), fullPage: true });
 
-  // 独立教材图库：按系统展示 57 张解剖教材图
+  // 独立教材图库：按系统展示 160 张解剖教材图（第9版原图）
   await page.click('#main [data-path="gallery"]');
   await page.waitForSelector(".gallery-grid .gallery-item");
   const galleryText = await page.locator("#main").innerText();
   assert(galleryText.includes("教材图库"), "gallery page title");
-  assert(galleryText.includes("57 张图"), "gallery lists all 57 anatomy figures");
-  assert.strictEqual(await page.locator(".gallery-item").count(), 57, "gallery item count");
+  assert(galleryText.includes("160 张图"), "gallery lists all 160 anatomy figures");
+  assert.strictEqual(await page.locator(".gallery-item").count(), 160, "gallery item count");
   await page.waitForFunction(() => {
     const img = document.querySelector(".gallery-item img");
     return !!img && img.complete && img.naturalWidth > 0;
@@ -302,7 +302,10 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector("#sessionClock");
   await page.click('.option[data-key="A"]');
   await page.click('[data-action="submit"]');
-  await page.waitForTimeout(100);
+  await page.waitForSelector(".q-card .ai-figure", { timeout: 8000 });
+  assert(await page.locator(".q-card .ai-figure").count() >= 1, "anatomy question shows textbook figure");
+  assert(await page.evaluate(() => { const c = document.querySelector(".q-card"); return !!(c && c.lastElementChild && c.lastElementChild.classList.contains("ai-figure")); }), "figure is placed at bottom of question card");
+  await page.screenshot({ path: path.join(OUT, "anatomy-question-figure-1.0.16.png"), fullPage: true });
   assert(await page.evaluate(() => window.__MH_TEST__.getState().stats.answered) >= 1, "anatomy answer saved");
   await page.click('[data-action="exit-quiz"]');
 
