@@ -1,5 +1,5 @@
 /* 沛沛专属刷题 Service Worker：在线优先，离线回退本地缓存。 */
-const CACHE = "studyhub-v1.0.7";
+const CACHE = "studyhub-v1.0.8";
 const ASSETS = [
   "./",
   "./index.html",

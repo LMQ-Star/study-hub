@@ -375,7 +375,7 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector(".chapter-btn");
   await page.click(".chapter-btn");
   await page.waitForSelector("#sessionClock");
-  await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai-answers"));
+  await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai-answers-v2"));
   await page.click('.option[data-key="A"]');
   await page.click('[data-action="submit"]');
   await page.waitForSelector('[data-action="ask-ai"]');

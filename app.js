@@ -57,7 +57,7 @@
   let aiAnswerCache = null;
   let quizNavTouch = null;
   const AI_STORE_KEY = "studyhub:v1:ai";
-  const AI_ANSWER_CACHE_KEY = "studyhub:v1:ai-answers";
+  const AI_ANSWER_CACHE_KEY = "studyhub:v1:ai-answers-v2";
   const AI_META_TTL = 90 * 1000;
   const AI_CACHE_LIMIT = 120;
   const AI_FREE_MODEL = "dashscope-aliyuncs/deepseek-v4.1-flash-1214";
@@ -2644,8 +2644,8 @@
     } else {
       lines.push("请用通俗易懂的话解释：为什么选这个答案？不要复述题干，要讲清关键概念和其他选项为什么不对。");
     }
-    lines.push("请严格按下面格式输出，不要输出 Markdown 代码块、不要寒暄、不要展示思考过程：\n**一句话结论**：...\n**为什么对 / 为什么错**：...\n**其他选项为什么错**：...\n**易错点 / 记忆口诀**：...");
-    lines.push("说明：客观题在“其他选项为什么错”下面逐项写 A/B/C/D，每个选项单独一行，例如“A ✅ ……”和“B ❌ ……”；非客观题可省略这一栏。每个小标题下最多 2 句话，总字数控制在 180 字以内，像老师给同学讲题一样通俗具体。");
+    lines.push("请严格按下面 5 个部分输出，用最有利于记忆的方式讲解。不要输出 Markdown 代码块、不要寒暄、不要展示思考过程：\n**🎯 一句话结论**：直接给正确答案 + 一句最核心的理由\n**🔗 顺一遍逻辑**：用“因为……所以……”讲清因果，再用一个生活化类比或画面帮助理解（2 句内）\n**⚖️ 对错对照**：客观题逐项写 A/B/C/D，每个选项单独一行，例如“A ✅ 关键词”和“B ❌ 错在……”；非客观题可省略这一栏\n**🧠 记忆钩子**：给一个口诀、对比或画面联想，尽量短、有节奏、好复述（不超过 2 句）\n**🔁 5 秒自测**：给一个遮住上面能自问自答的小问题，并附一句极简答案");
+    lines.push("说明：先讲人话再扣概念，不要复述题干；每个选项单独一行，错项只写最关键的错词；总字数控制在 220 字以内，像面对面讲题一样通俗、具体、有画面感。");
     return lines.join("\n\n");
   }
   function renderAIQuickCard(q) {
@@ -2725,9 +2725,11 @@
         if (rest && /^[（(].*(客观题|非客观题|小标题|字数|逐项写)/.test(rest)) rest = "";
         let icon = "💡", cls = "tip";
         if (/结论|答案|一句话/.test(heading)) { icon = "🎯"; cls = "concl"; }
-        else if (/为什么对|正确|为什么选/.test(heading)) { icon = "✅"; cls = "good"; }
+        else if (/逻辑|因果|顺一遍|理解|为什么对|为什么选/.test(heading)) { icon = "🔗"; cls = "good"; }
+        else if (/对错|选项|对照/.test(heading)) { icon = "⚖️"; cls = "tip"; }
         else if (/错|不对|不选|排除/.test(heading)) { icon = "❌"; cls = "bad"; }
-        else if (/口诀|记忆|易错|提醒|窍门/.test(heading)) { icon = "📌"; cls = "memo"; }
+        else if (/自测|回忆|遮住/.test(heading)) { icon = "🔁"; cls = "memo"; }
+        else if (/口诀|记忆|钩子|易错|提醒|窍门/.test(heading)) { icon = "📌"; cls = "memo"; }
         html += '<div class="ai-sec-head ' + cls + '"><span class="ai-sec-ico">' + icon + '</span><b>' + inline(heading) + '</b></div>';
         if (rest) html += '<p class="ai-p ai-sec-rest">' + inline(rest) + '</p>';
         return;
@@ -2812,10 +2814,12 @@
     let sawDelta = false;
     function call(endpoint, model) {
       sawDelta = false;
+      // 免费公网隧道会按分片限速，逐段 SSE 反而比一次返回慢很多；本机/自定义接口仍保留流式。
+      const useStream = streaming && !isTunnelEndpoint(endpoint);
       return fetch(endpoint, {
         method: "POST",
         headers: cfg.key ? { "Content-Type": "application/json", "Authorization": "Bearer " + cfg.key } : { "Content-Type": "application/json" },
-        body: JSON.stringify({ model: model, messages: messages, temperature: 0.2, stream: streaming }),
+        body: JSON.stringify({ model: model, messages: messages, temperature: 0.2, stream: useStream }),
         signal: signal
       }).then(function (r) {
         if (!r.ok) {
@@ -2829,7 +2833,7 @@
         }
         const ct = ((r.headers && r.headers.get && r.headers.get("content-type")) || "").toLowerCase();
         const isSSE = ct.indexOf("text/event-stream") >= 0;
-        if (streaming && isSSE && r.body && r.body.getReader) {
+        if (useStream && isSSE && r.body && r.body.getReader) {
           const reader = r.body.getReader();
           const decoder = typeof TextDecoder !== "undefined" ? new TextDecoder() : null;
           let buf = "";
