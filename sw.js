@@ -1,5 +1,5 @@
 /* 沛沛专属刷题 Service Worker：在线优先，离线回退本地缓存。 */
-const CACHE = "studyhub-v1.0.9";
+const CACHE = "studyhub-v1.0.10";
 const ASSETS = [
   "./",
   "./index.html",
@@ -12,7 +12,20 @@ const ASSETS = [
   "./icon.svg",
   "./icon-180.png",
   "./icon-192.png",
-  "./icon-512.png"
+  "./icon-512.png",
+  "./assets/ai-figures/bone.jpg",
+  "./assets/ai-figures/eye.jpg",
+  "./assets/ai-figures/heart.jpg",
+  "./assets/ai-figures/stomach.jpg",
+  "./assets/ai-figures/lung.jpg",
+  "./assets/ai-figures/kidney.jpg",
+  "./assets/ai-figures/brainstem.jpg",
+  "./assets/ai-figures/opium-war.jpg",
+  "./assets/ai-figures/xinhai.jpg",
+  "./assets/ai-figures/long-march.jpg",
+  "./assets/ai-figures/anti-japanese.jpg",
+  "./assets/ai-figures/may-fourth.jpg",
+  "./assets/ai-figures/founding-ceremony.jpg"
 ];
 
 self.addEventListener("install", function (event) {

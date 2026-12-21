@@ -71,6 +71,27 @@
     "https://gist.githubusercontent.com/LMQ-Star/" + AI_GIST_ID + "/raw/ai-endpoint.json"
   ];
   const AI_TUNNEL_HOSTS = ["serveousercontent.com", "lhr.life", "trycloudflare.com", "loca.lt", "tunnelmole.net"];
+  const AI_FIGURE_BASE = "assets/ai-figures/";
+  const AI_FIGURE_NOTE = "图片仅作复习示意，版权归原教材及出版社";
+  const AI_FIGURES = {
+    anatomy: [
+      { file: "brainstem.jpg", title: "脑干腹侧面结构", source: "教材图 · 脑干腹侧面", keys: ["脑干", "延髓", "脑桥", "中脑", "脑神经", "动眼", "滑车", "三叉", "展神经", "面神经", "前庭蜗", "舌咽", "迷走", "副神经", "舌下", "锥体", "橄榄", "大脑脚", "小脑", "内囊", "基底核", "丘脑", "下丘脑", "垂体", "脊髓", "反射", "传导束", "脑脊液", "神经"], fallback: /神经系统/ },
+      { file: "eye.jpg", title: "眼球水平切面", source: "人卫版《系统解剖学》第9版 · 眼球水平切面", keys: ["眼球", "角膜", "巩膜", "虹膜", "睫状", "视网膜", "视神经盘", "视盘", "黄斑", "中央凹", "晶状体", "玻璃体", "房水", "瞳孔", "折光", "视器", "眼外肌", "结膜", "泪器"], fallback: /感觉器/ },
+      { file: "heart.jpg", title: "右心室内部结构", source: "人卫版《系统解剖学》第9版 · 右心室内部结构", keys: ["心脏", "心室", "心房", "心瓣", "二尖瓣", "三尖瓣", "主动脉", "肺动脉", "静脉", "动脉", "毛细血管", "淋巴", "胸导管", "乳糜池", "门静脉", "上腔", "下腔", "卵圆窝", "室间隔", "心传导", "冠状", "心包", "心肌", "血液循环"], fallback: /脉管系统/ },
+      { file: "lung.jpg", title: "肺内侧面和肺根结构", source: "教材图 · 肺内侧面和肺根结构", keys: ["肺", "支气管", "气管", "喉", "胸膜", "纵隔", "呼吸", "鼻", "咽", "声带", "肺门", "肺根", "肺叶", "肺段"], fallback: null },
+      { file: "stomach.jpg", title: "胃的形态和分部", source: "教材图 · 胃的形态和分部", keys: ["胃", "食管", "小肠", "大肠", "盲肠", "阑尾", "直肠", "肛", "肝", "胆囊", "胰", "脾", "十二指肠", "空肠", "回肠", "结肠", "消化", "腹膜", "口腔", "唾液", "舌", "牙"], fallback: /内脏学/ },
+      { file: "kidney.jpg", title: "人体的泌尿系统", source: "人卫版《系统解剖学》第9版 · 人体的泌尿系统", keys: ["肾", "输尿管", "膀胱", "尿道", "泌尿", "肾上腺", "肾小球", "肾单位", "肾盂", "肾窦"], fallback: null },
+      { file: "bone.jpg", title: "骨的构造", source: "人卫版《系统解剖学》第9版配套图 · 骨的构造", keys: ["骨膜", "骨密质", "骨松质", "骨髓", "骨质", "长骨", "椎骨", "颅骨", "胸骨", "肋骨", "关节", "肩关节", "肘关节", "腕", "髋关节", "膝关节", "踝", "脊柱", "韧带", "半月板", "骨骼肌", "肌肉", "肌群", "肌腹", "肌腱", "腱鞘", "骨"], fallback: /运动系统|绪论|综合/ }
+    ],
+    history: [
+      { file: "opium-war.jpg", title: "鸦片战争形势图", source: "统编历史教材常用图 · 鸦片战争形势图", keys: ["鸦片战争", "南京条约", "虎门销烟", "林则徐", "1840", "1841", "1842", "半殖民地半封建", "近代史的开端", "三元里"], fallback: /第1章|第2章/ },
+      { file: "xinhai.jpg", title: "辛亥革命形势图", source: "统编历史教材常用图 · 辛亥革命形势图", keys: ["辛亥革命", "武昌起义", "中华民国", "孙中山", "三民主义", "1911", "1912", "清帝退位", "临时约法", "同盟会", "黄花岗"], fallback: /第3章/ },
+      { file: "may-fourth.jpg", title: "五四运动与中国共产党成立", source: "教材示意图 · 五四运动与中国共产党成立", keys: ["五四", "新文化", "马克思主义", "中国共产党", "中共一大", "1921", "1919", "红船", "新民主主义革命", "李大钊", "陈独秀"], fallback: /第4章/ },
+      { file: "long-march.jpg", title: "中国工农红军长征路线图", source: "统编历史教材常用图 · 中国工农红军长征路线图", keys: ["长征", "遵义会议", "四渡赤水", "泸定桥", "会宁", "1934", "1935", "1936", "红军", "井冈山", "农村包围城市"], fallback: /第5章/ },
+      { file: "anti-japanese.jpg", title: "抗日根据地形势图（1937—1940）", source: "统编历史教材常用图 · 抗日根据地形势图", keys: ["抗日", "抗战", "九一八", "七七", "卢沟桥", "南京大屠杀", "百团大战", "敌后", "正面战场", "西安事变", "延安", "八路军", "新四军"], fallback: /第6章/ },
+      { file: "founding-ceremony.jpg", title: "开国大典（1949年10月1日）", source: "教材常选历史照片 · 开国大典", keys: ["开国大典", "新中国成立", "中华人民共和国成立", "1949", "中国人民站起来", "天安门", "共同纲领", "土地改革", "抗美援朝", "三大改造", "改革开放", "十一届三中全会", "新时代"], fallback: /第7章|第9章|第10章/ }
+    ]
+  };
   let ui = {
     filter: { type: "", period: "", chapter: "", topic: "", source: "" },
     shuffle: false,
@@ -2662,6 +2683,41 @@
     }
     return h;
   }
+  function pickAIFigures(q) {
+    q = q || {};
+    let subjectId = ACTIVE_SUBJECT && ACTIVE_SUBJECT.id ? ACTIVE_SUBJECT.id : "";
+    const chapter = str(q.chapter);
+    if (!AI_FIGURES[subjectId]) {
+      if (/运动系统|内脏学|脉管系统|感觉器|神经系统/.test(chapter)) subjectId = "anatomy";
+      else if (/第\d+章|近代|革命|抗战|新中国|改革开放/.test(chapter)) subjectId = "history";
+    }
+    const pool = AI_FIGURES[subjectId] || [];
+    if (!pool.length) return [];
+    const text = [q.stem, q.material, arr(q.options).join(" "), q.explain, q.explanation, arr(q.keywords).join(" "), chapter].join(" ");
+    let best = null, bestScore = 0;
+    pool.forEach(function (fig) {
+      let score = 0;
+      arr(fig.keys).forEach(function (k) { if (k && text.indexOf(k) >= 0) score++; });
+      if (score > bestScore) { bestScore = score; best = fig; }
+    });
+    if (best && bestScore > 0) return [best];
+    for (let i = 0; i < pool.length; i++) {
+      if (pool[i].fallback && pool[i].fallback.test(chapter)) return [pool[i]];
+    }
+    return [];
+  }
+  function renderAIFigures(q) {
+    const figs = pickAIFigures(q);
+    if (!figs.length) return "";
+    return figs.map(function (fig) {
+      const src = AI_FIGURE_BASE + fig.file;
+      return '<figure class="ai-figure">' +
+        '<div class="ai-figure-head"><span>📖 教材图解</span><b>' + esc(fig.title) + '</b></div>' +
+        '<div class="ai-figure-imgwrap"><img src="' + esc(src) + '" alt="' + esc(fig.title) + '" loading="eager" decoding="async"></div>' +
+        '<figcaption><span class="ai-figure-cap">' + esc(fig.source) + '</span><span class="ai-figure-note">' + esc(AI_FIGURE_NOTE) + '</span></figcaption>' +
+        '</figure>';
+    }).join("");
+  }
   function renderAIRich(text, q) {
     const raw = str(text).replace(/\r\n/g, "\n").trim();
     if (!raw) return "";
@@ -2744,7 +2800,7 @@
       html += '<p class="ai-p">' + inline(line) + '</p>';
     });
     flushList();
-    return html || '<p class="ai-p">' + inline(safe) + '</p>';
+    return (html || '<p class="ai-p">' + inline(safe) + '</p>') + renderAIFigures(q);
   }
   function simpleHash(text) {
     let h = 5381;

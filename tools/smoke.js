@@ -13,7 +13,7 @@ const MIME = {
   ".html": "text/html; charset=utf-8", ".js": "application/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8", ".json": "application/json; charset=utf-8",
   ".webmanifest": "application/manifest+json; charset=utf-8", ".svg": "image/svg+xml",
-  ".png": "image/png", ".md": "text/markdown; charset=utf-8"
+  ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".md": "text/markdown; charset=utf-8"
 };
 
 function webkitExe() {
@@ -242,6 +242,12 @@ const server = http.createServer((req, res) => {
   assert((await page.locator(".ai-sec-head").count()) >= 2, "AI structured section headers rendered");
   assert.strictEqual(await page.locator(".ai-opt-row.is-right").count(), 1, "AI correct option card rendered");
   assert.strictEqual(await page.locator(".ai-opt-row.is-wrong").count(), 1, "AI wrong option card rendered");
+  assert((await page.locator(".ai-figure").count()) >= 1, "AI textbook figure rendered");
+  await page.waitForFunction(() => {
+    const img = document.querySelector("#aiSheetBody .ai-figure img");
+    return !!img && img.complete && img.naturalWidth > 0;
+  }, null, { timeout: 8000 });
+  assert((await page.locator("#aiSheetBody .ai-figure img").getAttribute("src")).startsWith("assets/ai-figures/"), "AI figure uses local asset");
   await page.screenshot({ path: path.join(OUT, "ai-sheet.png"), fullPage: true });
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
