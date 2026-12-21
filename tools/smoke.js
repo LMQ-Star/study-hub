@@ -177,6 +177,11 @@ const server = http.createServer((req, res) => {
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-ch1-001")), "", "generic history explanation hidden");
   assert((await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-ch1-004"))).startsWith("关键词"), "useful keyword tail extracted from generic explanation");
   assert((await page.evaluate(() => window.__MH_TEST__.getUsefulExplanation("mh-x-001"))).includes("共产党人"), "useful source-keyword explanation kept");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.fillParts("mh-ch7-102").length), 2, "pipe-delimited history fill splits into two blanks");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.checkAnswer("mh-ch7-102", [], "反饥饿；反内战")), true, "two history blanks graded separately");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.checkAnswer("mh-ch7-102", [], "反饥饿；反妥协")), false, "wrong second blank rejected");
+  assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.fillParts("mh-x-001").length), 1, "source parentheses are not extra graded blanks");
+  assert((await page.evaluate(() => window.__MH_TEST__.displayStem("mh-x-001"))).includes("（……）"), "non-graded source omission is visually marked");
   await page.click('[data-action="ask-ai"]');
   await page.waitForSelector("#aiSheet:not([hidden])");
   await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("免费额度的测试讲解"));

@@ -1184,10 +1184,9 @@
     return judgeIsTrue(q.ans);
   }
   function fillAccepted(q) {
-    const base = q.accepted && q.accepted.length ? q.accepted.slice() : str(q.ans).split(/[|｜]/).map(function (x) { return x.trim(); }).filter(Boolean);
     const out = [];
-    base.forEach(function (a) {
-      const s = str(a).trim();
+    const addAccepted = function (value) {
+      const s = str(value).trim();
       if (!s) return;
       out.push(s);
       const br = s.match(/^(.*?)[（(](.*?)[）)](.*)$/);
@@ -1196,7 +1195,9 @@
         if (main) out.push(main);
         if (br[2].trim()) out.push(br[2].trim());
       }
-    });
+    };
+    if (q && q.accepted && q.accepted.length) q.accepted.forEach(addAccepted);
+    str(q && q.ans).split(/[|｜]/).forEach(addAccepted);
     return out.filter(function (x, i, a) { return x && a.indexOf(x) === i; });
   }
   function fillBlankCount(q) {
@@ -1204,18 +1205,40 @@
     const marks = stem.match(/_{2,}|（\s*）|\(\s*\)/g);
     return marks ? marks.length : 0;
   }
+  function fillAnswerGroups(q) {
+    const blanks = fillBlankCount(q);
+    if (blanks < 2) return [];
+    const raw = str(q && q.ans);
+    const semi = raw.split(/[；;]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (semi.length >= blanks) return semi.slice(0, Math.max(blanks, semi.length));
+    // “反饥饿|反内战”在多空题里是逐空答案；单空题里的 | 仍是同义答案，不能拆。
+    const pipe = raw.split(/[|｜]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    if (pipe.length === blanks) return pipe;
+    return [];
+  }
   function fillExpectedParts(q) {
     if (!q || q.type !== "fill") return [fillAccepted(q)];
-    // 只有题干确实有多个空、答案也按分号逐空给出时，才拆成多个输入框；
-    // 普通名词题答案里的分号可能是同空的不同表述，不能误拆。
-    const groups = str(q.ans).split(/[；;]/).map(function (x) { return x.trim(); }).filter(Boolean);
-    if (fillBlankCount(q) > 1 && groups.length >= fillBlankCount(q)) {
+    const groups = fillAnswerGroups(q);
+    if (groups.length > 1) {
       return groups.map(function (group) { return fillAccepted({ ans: group, accepted: [] }); });
     }
     return [fillAccepted(q)];
   }
+  function displayStem(q) {
+    let stem = str(q && q.stem);
+    if (q && q.type === "fill" && fillExpectedParts(q).length === 1) {
+      const strongBlanks = stem.match(/_{2,}/g) || [];
+      const weakBlanks = stem.match(/（\s*）|\(\s*\)/g) || [];
+      // 资料原句里常保留第二个括号，但解析明确“只考书名/关键词”。
+      // 保留真正的下划线空，把不判分的原文空缺标成省略，避免误以为还要再填一项。
+      if (strongBlanks.length === 1 && weakBlanks.length) {
+        stem = stem.replace(/（\s*）|\(\s*\)/g, "（……）");
+      }
+    }
+    return stem;
+  }
   function splitUserFill(value) {
-    return str(value).split(/[；;]/).map(function (x) { return x.trim(); });
+    return str(value).split(/[；;|｜]/).map(function (x) { return x.trim(); });
   }
   function liteNumberKey(s) {
     const t = normText(s).replace(/^第/, "").replace(/约/g, "").replace(/厘米|cm|公分/g, "");
@@ -1274,7 +1297,11 @@
       }).join(" / ");
     }
     if (q.type === "judge") return judgeAnswer(q) ? "正确" : "错误";
-    if (q.type === "fill") return fillAccepted(q).join(" / ");
+    if (q.type === "fill") {
+      const parts = fillExpectedParts(q);
+      if (parts.length > 1) return parts.map(function (accepted) { return accepted[0]; }).join("；");
+      return fillAccepted(q).join(" / ");
+    }
     return q.ans || "（参考答案待补充）";
   }
   function usefulExplanation(q) {
@@ -2223,7 +2250,7 @@
     h += quizPagerHTML(total);
     h += '<div class="q-card quiz-card ' + quizAnimClass() + '">';
     if (q.material) h += '<div class="q-material">' + ((q.noAnnotate || !marked) ? esc(q.material).replace(/\n/g, "<br>") : annotate(q.material)) + '</div>';
-    h += '<div class="q-stem serif">' + ((q.noAnnotate || !marked) ? esc(q.stem).replace(/\n/g, "<br>") : annotate(q.stem)) + '</div>';
+    h += '<div class="q-stem serif">' + ((q.noAnnotate || !marked) ? esc(displayStem(q)).replace(/\n/g, "<br>") : annotate(displayStem(q))) + '</div>';
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
       h += '<div class="options">';
       q.options.forEach(function (opt, i) {
@@ -2935,7 +2962,7 @@
         h += '<div class="mock-question">';
         h += '<div class="q-meta">' + (reveal ? '<span class="pill ' + (ok === true ? "good" : (ok === false ? "bad" : "soft")) + '">' + (ok === true ? "正确" : (ok === false ? "错误" : "主观题")) + '</span>' : "") + '</div>';
         if (q.material) h += '<div class="card2" style="margin-bottom:9px;font-size:12.5px;line-height:1.65">' + annotate(q.material) + '</div>';
-        h += '<div class="q-stem serif" style="font-size:16px">' + annotate(q.stem) + '</div>';
+        h += '<div class="q-stem serif" style="font-size:16px">' + annotate(displayStem(q)) + '</div>';
         if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
           h += '<div class="options">';
           q.options.forEach(function (opt, i) {
@@ -4247,6 +4274,7 @@
     getData: function () { return DATA; },
     getUsefulExplanation: function (id) { const q = ITEM_BY_ID.get(id); return q ? usefulExplanation(q) : ""; },
     fillParts: function (id) { const q = ITEM_BY_ID.get(id); return q ? fillExpectedParts(q) : []; },
+    displayStem: function (id) { const q = ITEM_BY_ID.get(id); return q ? displayStem(q) : ""; },
     checkAnswer: function (id, selected, value) { const q = ITEM_BY_ID.get(id); return q ? checkObjective(q, selected || [], value || "") : false; },
     getAIPrompt: function (id) { const q = ITEM_BY_ID.get(id); return q ? aiPrompt(q) : ""; },
     pickNextBatch: function () { return takeBatch(sourceItems()).map(function (q) { return q.id; }); },
