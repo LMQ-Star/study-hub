@@ -15,9 +15,9 @@
     examDate: "2026-12-23",
     dataUrl: "subjects/anatomy/data.js",
     legacyKey: "anatomy_review_v1",
-    dataVersion: "2.0.18",
-    hubTotal: 3197,
-    stats: { items: 3197, source: 347, terms: 245, notes: 210, textbook: 109, memory: 101, sections: 12, chapters: 5 },
+    dataVersion: "2.0.19",
+    hubTotal: 726,
+    stats: { items: 726, source: 342, terms: 245, notes: 210, textbook: 109, memory: 101, sections: 12, chapters: 5 },
     labels: {
       chapterTitle: "按系统刷题",
       chapterShort: "系统",

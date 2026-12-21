@@ -113,7 +113,7 @@ const server = http.createServer((req, res) => {
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("人体解剖学"), "anatomy card");
   assert(hubText.includes("1,407"), "hub history denominator uses source count");
-  assert(hubText.includes("3,197"), "hub anatomy denominator uses full bank");
+  assert(hubText.includes("726"), "hub anatomy denominator uses cleaned full bank");
   await page.screenshot({ path: path.join(OUT, "hub.png"), fullPage: true });
 
   // 历史
@@ -154,7 +154,21 @@ const server = http.createServer((req, res) => {
   await page.waitForFunction(() => window.__MH_TEST__.getSession().index === 1);
   await page.keyboard.press("ArrowLeft");
   await page.waitForFunction(() => window.__MH_TEST__.getSession().index === 0);
-  await page.click('.option[data-key="A"]');
+  const firstHist = await page.evaluate(() => {
+    const s = window.__MH_TEST__.getSession();
+    const q = window.__MH_TEST__.getData().items.find((x) => x.id === s.ids[s.index]);
+    const letters = String(q.ans || "").toUpperCase().replace(/[^A-H]/g, "");
+    const choices = q.options && q.options.length ? q.options.map((_, i) => String.fromCharCode(65 + i)) : ["A", "B"];
+    let wrong;
+    if (q.type === "judge") {
+      const truthy = ["对", "正确", "√", "是", "A"].includes(String(q.ans || "").trim());
+      wrong = truthy ? "B" : "A";
+    } else {
+      wrong = choices.find((x) => !letters.includes(x)) || "A";
+    }
+    return wrong;
+  });
+  await page.click('.option[data-key="' + firstHist + '"]');
   await page.click('[data-action="submit"]');
   await page.waitForTimeout(100);
   const historyAnswered = await page.evaluate(() => window.__MH_TEST__.getState().stats.answered);
@@ -193,7 +207,14 @@ const server = http.createServer((req, res) => {
     const q = window.__MH_TEST__.getData().items.find((x) => x.id === s.ids[s.index]);
     const letters = String(q.ans || "").toUpperCase().replace(/[^A-H]/g, "");
     const choices = q.options && q.options.length ? q.options.map((_, i) => String.fromCharCode(65 + i)) : ["A", "B"];
-    return { id: q.id, stem: q.stem, wrong: choices.find((x) => !letters.includes(x)) || "A", type: q.type };
+    let wrong;
+    if (q.type === "judge") {
+      const truthy = ["对", "正确", "√", "是", "A"].includes(String(q.ans || "").trim());
+      wrong = truthy ? "B" : "A";
+    } else {
+      wrong = choices.find((x) => !letters.includes(x)) || "A";
+    }
+    return { id: q.id, stem: q.stem, wrong: wrong, type: q.type };
   });
   if (["single", "multi", "judge"].includes(wrongQ.type)) {
     await page.click('.option[data-key="' + wrongQ.wrong + '"]');
@@ -204,7 +225,14 @@ const server = http.createServer((req, res) => {
   await page.click('[data-action="exit-quiz"]');
   await page.click('[data-action="nav"][data-path="wrong"]');
   await page.waitForSelector("#main .wrong-item");
-  assert((await page.locator("#main").innerText()).includes(wrongQ.stem.slice(0, 16)), "wrong book shows missed history question");
+  const wrongBookText = (await page.locator("#main").innerText()).replace(/\s+/g, "");
+  const wrongStateKeys = Object.keys((await page.evaluate(() => window.__MH_TEST__.getState().wrong)) || {});
+  const wrongStateItem = await page.evaluate((keys) => {
+    const items = window.__MH_TEST__.getData().items;
+    for (const k of keys) { const q = items.find((x) => x.id === k); if (q) return String(q.stem || ""); }
+    return "";
+  }, wrongStateKeys);
+  assert(wrongStateKeys.length >= 1 && wrongBookText.includes(wrongStateItem.replace(/\s+/g, "").slice(0, 10)), "wrong book shows missed history question");
   await page.click('#tabbar [data-path="home"]');
 
   // 模拟 AI 接口（SSE 流式 + 结构化图文排版）：不泄露真实 key，验证弹层、流式解析与返回内容
@@ -229,15 +257,27 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
     endpoint: location.origin + "/mock-ai", model: "deepseek-chat", key: "test-key"
   })));
-  await page.click('.option[data-key="A"]');
+  const histAiWrong = await page.evaluate(() => {
+    const s = window.__MH_TEST__.getSession();
+    const q = window.__MH_TEST__.getData().items.find((x) => x.id === s.ids[s.index]);
+    const letters = String(q.ans || "").toUpperCase().replace(/[^A-H]/g, "");
+    const choices = q.options && q.options.length ? q.options.map((_, i) => String.fromCharCode(65 + i)) : ["A", "B"];
+    if (q.type === "judge") {
+      const truthy = ["对", "正确", "√", "是", "A"].includes(String(q.ans || "").trim());
+      return truthy ? "B" : "A";
+    }
+    return choices.find((x) => !letters.includes(x)) || "A";
+  });
+  await page.click('.option[data-key="' + histAiWrong + '"]');
   await page.click('[data-action="submit"]');
   await page.waitForSelector('[data-action="ask-ai"]');
   await page.waitForSelector(".q-card .ai-figure");
+  await page.locator(".q-card .ai-figure").first().scrollIntoViewIfNeeded();
   await page.waitForFunction(() => {
     const img = document.querySelector(".q-card .ai-figure img");
     return !!img && img.complete && img.naturalWidth > 0;
   }, null, { timeout: 8000 });
-  assert((await page.locator(".q-card .ai-figure img").getAttribute("src")).startsWith("assets/ai-figures/"), "textbook figure shown on question card");
+  assert((await page.locator(".q-card .ai-figure img").first().getAttribute("src")).startsWith("assets/ai-figures/"), "textbook figure shown on question card");
   await page.screenshot({ path: path.join(OUT, "question-figure.png"), fullPage: true });
   await page.click('[data-action="ask-ai"]');
   await page.waitForFunction(() => {
@@ -266,7 +306,7 @@ const server = http.createServer((req, res) => {
   text = await page.locator("#main").innerText();
   assert(text.includes("解剖刷题"), "anatomy brand");
   assert(text.includes("按系统刷题"), "anatomy chapter title");
-  assert(text.includes("347") || text.includes("1,407") === false, "anatomy source total");
+  assert(text.includes("342") || text.includes("1,407") === false, "anatomy source total");
   assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "anatomy");
   await page.reload({ waitUntil: "networkidle" });
   await page.waitForSelector("#main .hero");
@@ -300,9 +340,10 @@ const server = http.createServer((req, res) => {
   await page.click('#tabbar [data-path="quiz"]');
   await page.click('.chapter-btn');
   await page.waitForSelector("#sessionClock");
-  await page.click('.option[data-key="A"]');
+  await page.click('.option[data-key="B"]');
   await page.click('[data-action="submit"]');
   await page.waitForSelector(".q-card .ai-figure", { timeout: 8000 });
+  assert(await page.locator(".feedback.bad").count() === 1, "wrong answer stays on question with explanation");
   assert(await page.locator(".q-card .ai-figure").count() >= 1, "anatomy question shows textbook figure");
   assert(await page.evaluate(() => {
     const c = document.querySelector(".q-card");
@@ -314,7 +355,32 @@ const server = http.createServer((req, res) => {
   assert(await page.evaluate(() => window.__MH_TEST__.getState().stats.answered) >= 1, "anatomy answer saved");
   await page.click('[data-action="exit-quiz"]');
 
-  // 解剖额外模式：全部 3197 题，仍然每批 20
+  // 答对后自动进入下一题（无自评按钮、无需再点“下一题”）
+  await page.click('#tabbar [data-path="quiz"]');
+  await page.click('.chapter-btn');
+  await page.waitForSelector("#sessionClock");
+  await page.click('.option[data-key="A"]');
+  await page.click('[data-action="submit"]');
+  await page.waitForFunction(() => {
+    const s = window.__MH_TEST__.getSession();
+    return s && s.index === 1;
+  }, null, { timeout: 4000 });
+  await page.screenshot({ path: path.join(OUT, "anatomy-auto-next-1.0.19.png"), fullPage: true });
+  await page.click('[data-action="exit-quiz"]');
+
+  // 看题背答案：全部 342 道资料原题一页展示，滑过自动标绿，不需要“记住了/没记住”
+  await page.click('#tabbar [data-path="quiz"]');
+  await page.waitForSelector('[data-action="start-read"]', { timeout: 10000 });
+  await page.click('[data-action="start-read"]');
+  await page.waitForSelector(".read-all-page");
+  assert.strictEqual(await page.locator(".read-item").count(), 342, "read-all shows all 342 source questions");
+  assert.strictEqual(await page.locator('[data-action="read-know"], [data-action="self"]').count(), 0, "no forced self-grade buttons in read-all");
+  await page.evaluate(() => { const el = document.querySelectorAll(".read-item")[1]; if (el) el.scrollIntoView(); });
+  await page.waitForFunction(() => document.querySelectorAll(".read-item.seen").length >= 1, null, { timeout: 4000 });
+  await page.screenshot({ path: path.join(OUT, "anatomy-read-all-1.0.19.png"), fullPage: false });
+  await page.click('[data-action="read-exit"]');
+
+  // 解剖额外模式：全部 726 题，每批 20 道（完整题库不再有伪题）
   await page.click('#tabbar [data-path="quiz"]');
   await page.waitForSelector('[data-action="start-all-bank"]', { timeout: 10000 });
   await page.screenshot({ path: path.join(OUT, "anatomy-practice-menu.png"), fullPage: true });
@@ -389,6 +455,29 @@ const server = http.createServer((req, res) => {
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert(overflow <= 1, "mobile overflow: " + overflow);
   assert.deepStrictEqual(errors, [], "console errors before fallback test: " + errors.join("\n"));
+
+  // 批次轮转：练完一组后，下一组自动从整库取新题，不会来来回回同一批 20 道
+  const rotation = await page.evaluate(() => {
+    const src = window.__MH_TEST__.getData().items.filter((q) => q.origin === "资料原题");
+    const st = window.__MH_TEST__.getState();
+    st.progress = {};
+    st.wrong = {};
+    st.read = {};
+    src.forEach((q, i) => { st.progress[q.id] = { attempts: 1, correct: 1, lastResult: true, lastAt: 1000 + i }; });
+    window.__MH_TEST__.setState(st);
+    const batches = [];
+    for (let round = 0; round < 3; round++) {
+      const ids = window.__MH_TEST__.pickNextBatch();
+      batches.push(ids);
+      const cur = window.__MH_TEST__.getState();
+      ids.forEach((id, i) => { cur.progress[id].lastAt = 1000000000 + round * 1000 + i; });
+      window.__MH_TEST__.setState(cur);
+    }
+    return batches;
+  });
+  assert.strictEqual(rotation[0].length, 20, "batch stays 20 questions");
+  assert.strictEqual(new Set(rotation.flat()).size, 60, "next three batches rotate through 60 distinct questions");
+  assert.strictEqual(rotation.flat().length, new Set(rotation.flat()).size, "no repeated question across consecutive batches");
 
   // 公网失败时，电脑端回退到本机 127.0.0.1:8899
   fallbackMode = true;

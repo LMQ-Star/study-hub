@@ -49,6 +49,9 @@
   let FIG_KEY_REGEX = null;
   let FIG_KEY_FILES = new Map();
   let QUIZ_ANIM = "";
+  let AUTO_ADVANCE_TIMER = 0;
+  let READ_ALL_OBSERVER = null;
+  let READ_SAVE_TIMER = 0;
   let SESSION = null;
   let MSESSION = null;
   let toastTimer = 0;
@@ -256,7 +259,9 @@
     termSearch: "",
     termCat: "all",
     notesTab: "textbook",
-    mockIndex: 0
+    mockIndex: 0,
+    readChapter: "",
+    readOnlyUnseen: false
   };
 
   /* ---------------- 基础工具 ---------------- */
@@ -1179,8 +1184,40 @@
     return judgeIsTrue(q.ans);
   }
   function fillAccepted(q) {
-    if (q.accepted.length) return q.accepted.slice();
-    return str(q.ans).split(/[|｜]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    const base = q.accepted.length ? q.accepted.slice() : str(q.ans).split(/[|｜]/).map(function (x) { return x.trim(); }).filter(Boolean);
+    const out = [];
+    base.forEach(function (a) {
+      const s = str(a).trim();
+      if (!s) return;
+      out.push(s);
+      const br = s.match(/^(.*?)[（(](.*?)[）)](.*)$/);
+      if (br) {
+        const main = (br[1] + br[3]).trim();
+        if (main) out.push(main);
+        if (br[2].trim()) out.push(br[2].trim());
+      }
+    });
+    return out.filter(function (x, i, a) { return x && a.indexOf(x) === i; });
+  }
+  function liteNumberKey(s) {
+    const t = normText(s).replace(/^第/, "").replace(/约/g, "").replace(/厘米|cm|公分/g, "");
+    if (!/^[0-9.\-~一二三四五六七八九十]+$/.test(t)) return "";
+    const digits = { "零": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9 };
+    if (/^[0-9.\-~]+$/.test(t)) return t;
+    if (t === "十") return "10";
+    if (/^十[一二三四五六七八九]$/.test(t)) return "1" + digits[t[1]];
+    if (/^[一二三四五六七八九]十$/.test(t)) return digits[t[0]] + "0";
+    if (/^[一二三四五六七八九]十[一二三四五六七八九]$/.test(t)) return digits[t[0]] + digits[t[2]];
+    return t.split("").map(function (c) { return digits[c] !== undefined ? String(digits[c]) : c; }).join("");
+  }
+  function fillMatches(input, accepted) {
+    const v = normText(input);
+    if (!v) return false;
+    return accepted.some(function (a) {
+      if (normText(a) === v) return true;
+      const ka = liteNumberKey(a), kv = liteNumberKey(input);
+      return !!ka && ka === kv;
+    });
   }
   function checkObjective(q, selected, value) {
     if (q.type === "single" || q.type === "multi") {
@@ -1198,8 +1235,7 @@
       return selTrue === judgeAnswer(q);
     }
     if (q.type === "fill") {
-      const v = normText(value);
-      return !!v && fillAccepted(q).some(function (a) { return normText(a) === v; });
+      return fillMatches(value, fillAccepted(q));
     }
     return false;
   }
@@ -1270,7 +1306,7 @@
   function saveSession() {
     if (!SESSION) return;
     try {
-      if (SESSION.done || SESSION.mode === "termguess") {
+      if (SESSION.done || SESSION.mode === "termguess" || SESSION.mode === "readall") {
         localStorage.removeItem(sessionStoreKey());
         return;
       }
@@ -1301,7 +1337,7 @@
       const raw = localStorage.getItem(sessionStoreKey());
       if (!raw) return null;
       const s = JSON.parse(raw);
-      if (!s || !Array.isArray(s.ids) || !s.ids.length || s.done || s.mode === "termguess") {
+      if (!s || !Array.isArray(s.ids) || !s.ids.length || s.done || s.mode === "termguess" || s.mode === "read" || s.mode === "readall") {
         clearSavedSession();
         return null;
       }
@@ -1461,6 +1497,7 @@
     }
   }
   function render() {
+    teardownReadAll();
     const info = routeInfo();
     const main = document.getElementById("main");
     if (!main) return;
@@ -1530,6 +1567,7 @@
     }
     main.innerHTML = html;
     QUIZ_ANIM = "";
+    if (route === "quiz" && SESSION && SESSION.mode === "readall" && !SESSION.done) initReadAllObserver();
     renderTabbar(route);
     markViewAndMaybeScroll(viewKey(info, sub));
   }
@@ -1634,7 +1672,7 @@
       h += '<div class="chapter-grid">';
       chapters.forEach(function (ch) {
         const n = src.filter(function (q) { return q.chapter === ch; }).length;
-        h += '<button class="chapter-btn" type="button" data-action="start-chapter" data-chapter="' + escAttr(ch) + '"><b>' + esc(shortChapter(ch)) + '</b><span>' + Math.min(n, BATCH_SIZE) + ' 题/组</span></button>';
+        h += '<button class="chapter-btn" type="button" data-action="start-chapter" data-chapter="' + escAttr(ch) + '"><b>' + esc(shortChapter(ch)) + '</b><span>共 ' + n + ' 题</span></button>';
       });
       h += '</div>';
     }
@@ -1723,6 +1761,15 @@
       return !f.type || q.type === f.type;
     });
   }
+  function lastSeenAt(q) {
+    const p = state.progress && state.progress[q.id];
+    const r = state.read && state.read[q.id];
+    return Math.max(Number(p && p.lastAt) || 0, Number(r && r.lastAt) || 0);
+  }
+  function oldestFirst(list) {
+    // 按“最久没练”排在前面；同一时间戳保持原顺序。练完一组后这组时间戳变新，下一组自然轮到整库其他题。
+    return list.slice().sort(function (a, b) { return lastSeenAt(a) - lastSeenAt(b); });
+  }
   function takeBatch(list) {
     const wrong = [], fresh = [], seen = [];
     list.forEach(function (q) {
@@ -1730,7 +1777,10 @@
       else if (!state.progress[q.id]) fresh.push(q);
       else seen.push(q);
     });
-    return wrong.concat(fresh, seen).slice(0, BATCH_SIZE);
+    return oldestFirst(wrong).concat(oldestFirst(fresh), oldestFirst(seen)).slice(0, BATCH_SIZE);
+  }
+  function poolDoneCount(list) {
+    return list.filter(function (q) { return !!(state.progress && state.progress[q.id]); }).length;
   }
   function renderQuizRoute() {
     if (SESSION) return renderQuiz();
@@ -1754,7 +1804,7 @@
           '<span class="resume-title">' + esc(savedSession.title || "刷题") + '</span>' +
           '<span class="resume-meta">第 ' + savedSession.current + ' / ' + savedSession.total + ' 题</span></button>';
       }
-      h += '<div class="card read-entry"><div><b>看题背答案</b></div><button class="btn primary" type="button" data-action="start-read">开始</button></div>';
+      h += '<div class="card read-entry"><div><b>看题背答案</b><span>全部 ' + all.length + ' 道 · 滑过自动标绿</span></div><button class="btn primary" type="button" data-action="start-read">查看全部</button></div>';
       h += '<div class="section-head"><h2>考前模式</h2></div>';
       h += '<div class="mode-grid">' +
         modeCard("考前 20 题", "冲", "start-quick") +
@@ -1764,7 +1814,7 @@
       h += '<div class="section-head"><h2>' + esc(chapterTitle()) + '</h2></div><div class="chapter-grid">';
       chapters.forEach(function (ch) {
         const n = all.filter(function (q) { return q.chapter === ch; }).length;
-        h += '<button class="chapter-btn" type="button" data-action="start-chapter" data-chapter="' + escAttr(ch) + '"><b>' + esc(shortChapter(ch)) + '</b><span>' + Math.min(n, BATCH_SIZE) + ' 题/组</span></button>';
+        h += '<button class="chapter-btn" type="button" data-action="start-chapter" data-chapter="' + escAttr(ch) + '"><b>' + esc(shortChapter(ch)) + '</b><span>共 ' + n + ' 题</span></button>';
       });
       h += '</div>';
       h += '<div class="section-head"><h2>按题型</h2></div>';
@@ -1773,7 +1823,7 @@
         TYPE_ORDER.filter(function (t) { return counts[t]; }).map(function (t) {
           return '<button class="chip ' + (f.type === t ? "active" : "") + '" type="button" data-action="filter-type" data-value="' + t + '">' + TYPE_LABELS[t].replace("题", "") + '</button>';
         }).join("") + '</div>';
-      if (list.length) h += '<button class="btn primary block" type="button" data-action="start-practice">开始 ' + Math.min(list.length, BATCH_SIZE) + ' 题</button>';
+      if (list.length) h += '<button class="btn primary block" type="button" data-action="start-practice">开始 ' + Math.min(list.length, BATCH_SIZE) + ' 题 · 题库共 ' + list.length + ' 题（已练 ' + poolDoneCount(list) + '）</button>';
     }
     h += '</div>';
     return h;
@@ -1787,6 +1837,7 @@
     const batch = takeBatch(list);
     SESSION = newSession(batch.map(function (q) { return q.id; }), "practice", shortChapter(ch), null);
     SESSION.chapter = ch;
+    SESSION.poolTotal = list.length;
     go("quiz");
   }
   function startPractice() {
@@ -1797,16 +1848,15 @@
     const title = ui.filter.type ? TYPE_LABELS[ui.filter.type] : "刷题";
     SESSION = newSession(ordered.map(function (q) { return q.id; }), "practice", title, null);
     SESSION.practice = true;
+    SESSION.poolTotal = list.length;
     go("quiz");
   }
   function startQuick() {
     const src = sourceItems();
     if (!src.length) { toast("还没有题库"); return; }
-    const wrong = shuffled(src.filter(function (q) { return !!state.wrong[q.id]; }));
-    const fresh = shuffled(src.filter(function (q) { return !state.progress[q.id] && !state.wrong[q.id]; }));
-    const rest = shuffled(src.filter(function (q) { return !!state.progress[q.id] && !state.wrong[q.id]; }));
-    const ids = wrong.concat(fresh, rest).slice(0, 20).map(function (q) { return q.id; });
+    const ids = takeBatch(src).map(function (q) { return q.id; });
     SESSION = newSession(ids, "quick", "考前 20 题", null);
+    SESSION.poolTotal = src.length;
     go("quiz");
   }
   function startAllBank() {
@@ -1815,34 +1865,15 @@
     const ordered = takeBatch(pool);
     SESSION = newSession(ordered.map(function (q) { return q.id; }), "practice", "全部题库", null);
     SESSION.practice = true;
+    SESSION.poolTotal = pool.length;
     go("quiz");
   }
   function startReadDrill() {
     const src = sourceItems();
     if (!src.length) { toast("还没有题库"); return; }
-    const plan = readPlan();
-    const today = todayKey();
-    const due = src.filter(function (q) {
-      const r = state.read && state.read[q.id];
-      return r && (r.stage || 0) < 5 && (!r.due || r.due <= today);
-    }).sort(function (a, b) {
-      const ra = state.read[a.id] || {}, rb = state.read[b.id] || {};
-      return (ra.stage || 0) - (rb.stage || 0) || String(ra.due || "").localeCompare(String(rb.due || ""));
-    });
-    const unseen = src.filter(function (q) { return !(state.read && state.read[q.id]); });
-    let ids = due.concat(unseen).slice(0, BATCH_SIZE).map(function (q) { return q.id; });
-    if (!ids.length) {
-      const learning = src.filter(function (q) {
-        const r = state.read && state.read[q.id];
-        return r && (r.stage || 0) < 5;
-      });
-      ids = learning.slice(0, BATCH_SIZE).map(function (q) { return q.id; });
-    }
-    if (!ids.length) { toast("这些题已经全部掌握，可以继续自由练习"); return; }
-    SESSION = newSession(ids, "read", "看题背答案", null);
-    SESSION.readKnown = 0;
-    SESSION.readAgain = 0;
-    SESSION.readTotal = ids.length;
+    // 看题模式：一次列出全部资料原题，不再按 20 题分批，也不需要点“记住了/没记住”。
+    SESSION = newSession(src.map(function (q) { return q.id; }), "readall", "看题背答案", null);
+    SESSION.poolTotal = src.length;
     go("quiz");
   }
   function markRead(ok) {
@@ -1931,6 +1962,7 @@
     return Math.max(0, base + Math.floor((end - SESSION.startedAt) / 1000));
   }
   function finishSession() {
+    cancelAutoAdvance();
     if (!SESSION) return;
     if (!SESSION.done) {
       SESSION.elapsed = sessionSeconds();
@@ -1962,6 +1994,116 @@
     if (!el || !SESSION) return;
     const text = fmtClock(sessionSeconds());
     if (el.textContent !== text) el.textContent = text;
+  }
+  function teardownReadAll() {
+    if (READ_ALL_OBSERVER) { READ_ALL_OBSERVER.disconnect(); READ_ALL_OBSERVER = null; }
+  }
+  function updateReadAllProgress() {
+    if (!DATA) return;
+    const all = sourceItems();
+    const seen = all.filter(function (q) { return !!(state.read && state.read[q.id]); }).length;
+    const cnt = document.getElementById("readSeenCount");
+    if (cnt) cnt.textContent = "已看 " + seen + " / " + all.length;
+    const bar = document.getElementById("readAllBar");
+    if (bar) bar.style.width = pct(seen, all.length) + "%";
+  }
+  function initReadAllObserver() {
+    teardownReadAll();
+    const list = document.getElementById("readAllList");
+    if (!list || typeof IntersectionObserver === "undefined") return;
+    const today = todayKey();
+    const mark = function (item) {
+      if (!item || item.classList.contains("seen")) return;
+      const id = item.getAttribute("data-read-id");
+      const q = ITEM_BY_ID.get(id);
+      if (!q) return;
+      item.classList.add("seen");
+      if (!state.read || typeof state.read !== "object") state.read = {};
+      const cur = state.read[id] || { seen: 0, stage: 0, due: today, lastDay: "", again: 0 };
+      if (cur.lastDay !== today) {
+        cur.seen = (Number(cur.seen) || 0) + 1;
+        cur.lastDay = today;
+        cur.lastAt = Date.now();
+        if (!cur.stage) { cur.stage = 1; cur.due = readDateForStage(1); }
+        state.read[id] = cur;
+      }
+      updateReadAllProgress();
+      clearTimeout(READ_SAVE_TIMER);
+      READ_SAVE_TIMER = setTimeout(function () { save(true); }, 350);
+    };
+    // 卡片很长时也能触发：只要卡片经过视口中部带状区域就算“刷到”，自动标绿。
+    READ_ALL_OBSERVER = new IntersectionObserver(function (entries) {
+      entries.forEach(function (en) { if (en.isIntersecting) mark(en.target); });
+    }, { root: null, rootMargin: "-8% 0px -42% 0px", threshold: 0 });
+    list.querySelectorAll(".read-item").forEach(function (el) { READ_ALL_OBSERVER.observe(el); });
+  }
+  function readAllAnswerHTML(q) {
+    const objective = ["single", "multi", "judge"].indexOf(q.type) >= 0;
+    if (objective) {
+      const letters = answerLetters(q);
+      let h = '<div class="read-options">';
+      (q.options || []).forEach(function (opt, i) {
+        const key = String.fromCharCode(65 + i);
+        let correct;
+        if (q.type === "judge") correct = (key === "A") === judgeAnswer(q);
+        else correct = letters.length ? letters.indexOf(key) >= 0 : normText(opt) === normText(q.ans);
+        h += '<div class="read-option ' + (correct ? "correct" : "") + '"><span class="k">' + key + '</span><span class="txt">' + esc(opt) + '</span></div>';
+      });
+      h += '</div>';
+      return h;
+    }
+    const main = q.type === "fill" ? fillAccepted(q).join(" / ") : (str(q.ans) || "（参考答案待补充）");
+    return '<div class="read-answer-block"><span>参考答案</span><b>' + esc(main).replace(/\n/g, "<br>") + '</b></div>';
+  }
+  function renderReadAll() {
+    const all = sourceItems();
+    const chapters = uniqueBy(all.map(function (q) { return q.chapter; }).filter(Boolean)).sort(function (a, b) { return chapterNo(a) - chapterNo(b); });
+    const list = all.filter(function (q) {
+      if (ui.readChapter && q.chapter !== ui.readChapter) return false;
+      if (ui.readOnlyUnseen && state.read && state.read[q.id]) return false;
+      return true;
+    });
+    const seen = all.filter(function (q) { return !!(state.read && state.read[q.id]); }).length;
+    let h = '<div class="read-all-page">';
+    h += '<div class="read-all-top"><button class="back" type="button" data-action="read-exit" aria-label="返回">‹</button>' +
+      '<div class="read-all-title"><b>看题背答案</b><span id="readSeenCount">已看 ' + seen + ' / ' + all.length + '</span></div>' +
+      '<button class="read-all-filter' + (ui.readOnlyUnseen ? " active" : "") + '" type="button" data-action="read-unseen-toggle">只看未看</button></div>';
+    h += '<div class="read-all-progress"><i id="readAllBar" style="width:' + pct(seen, all.length) + '%"></i></div>';
+    h += '<div class="read-all-chips">' +
+      '<button class="chip ' + (!ui.readChapter ? "active" : "") + '" type="button" data-action="read-chapter" data-value="">全部 ' + all.length + '</button>' +
+      chapters.map(function (ch) {
+        const n = all.filter(function (q) { return q.chapter === ch; }).length;
+        return '<button class="chip ' + (ui.readChapter === ch ? "active" : "") + '" type="button" data-action="read-chapter" data-value="' + escAttr(ch) + '">' + esc(shortChapter(ch)) + ' ' + n + '</button>';
+      }).join("") + '</div>';
+    h += '<div class="read-all-list" id="readAllList">';
+    if (!list.length) {
+      h += '<div class="notice">这一筛选下暂时没有题目。' + (ui.readOnlyUnseen ? "说明你已经看过全部题目了 🎉" : "") + '</div>';
+    }
+    list.forEach(function (q, idx) {
+      const isSeen = !!(state.read && state.read[q.id]);
+      const why = usefulExplanation(q);
+      const hasFig = pickAIFigures(q).length > 0;
+      h += '<article class="read-item' + (isSeen ? " seen" : "") + '" data-read-id="' + escAttr(q.id) + '">';
+      h += '<div class="read-item-head"><span class="read-idx">' + (idx + 1) + '</span>' + typeBadge(q.type) +
+        '<span class="read-state" aria-label="' + (isSeen ? "已看" : "未看") + '"><i></i></span></div>';
+      if (q.material) h += '<div class="read-material">' + esc(q.material).replace(/\n/g, "<br>") + '</div>';
+      h += '<div class="read-stem">' + esc(q.stem).replace(/\n/g, "<br>") + '</div>';
+      h += readAllAnswerHTML(q);
+      if (why || hasFig) {
+        h += '<button class="read-explain-toggle" type="button" data-action="read-toggle"><span>' + (why ? "看解析" : "看教材图解") + '</span><i>⌄</i></button>';
+        h += '<div class="read-explain-body">';
+        if (why) {
+          h += '<div class="read-why">' + annotate(why) + '</div>' +
+            '<div class="explain-tip">点蓝色名词，看释义和教材位置</div>' +
+            '<div class="explain-ai">' + aiButton(q, "问 AI：这题怎么理解") + '</div>';
+        }
+        if (hasFig) h += '<div class="read-fig-slot" data-fig-qid="' + escAttr(q.id) + '"></div>';
+        h += '</div>';
+      }
+      h += '</article>';
+    });
+    h += '</div></div>';
+    return h;
   }
   function renderReadQuiz() {
     if (!SESSION) return renderPracticeMenu();
@@ -2032,6 +2174,7 @@
   function renderQuiz() {
     if (!SESSION) return renderPracticeMenu();
     saveSession();
+    if (SESSION.mode === "readall") return renderReadAll();
     if (SESSION.mode === "read") return renderReadQuiz();
     if (SESSION.done) return renderQuizResult();
     const qid = SESSION.ids[SESSION.index];
@@ -2079,7 +2222,7 @@
     }
     if (revealed) {
       h += '<div class="feedback feedback-v2 ' + (answered ? (a.ok ? "good" : "bad") : "") + '">';
-      h += '<div class="fb-head"><b class="fb-title">' + (answered ? (a.ok ? "✓ 答对了" : "✗ 答错了") : "参考答案") + '</b>' +
+      h += '<div class="fb-head"><b class="fb-title">' + (answered ? (a.viewed ? "参考答案" : (a.ok ? "✓ 答对了" : "✗ 答错了")) : "参考答案") + '</b>' +
         '<span class="fb-ansline">' + (answered && !a.ok ? "正确答案 " : "答案 ") + esc(correctAnswerText(q)) + '</span></div>';
       if (why) {
         h += '<div class="fb-explain"><div class="fb-label">解析</div><div class="fb-text">' + annotate(why) + '</div></div>';
@@ -2096,8 +2239,6 @@
       h += '<div class="quiz-actions"><button class="btn ghost" type="button" data-action="skip">跳过</button><button class="btn primary" type="button" data-action="submit">提交答案</button></div>';
     } else if (!answered && !SESSION.revealed) {
       h += '<div class="quiz-actions single"><button class="btn primary" type="button" data-action="submit">' + (q.type === "fill" ? "提交答案" : (isObjective(q.type) ? "提交答案" : "查看参考答案")) + '</button></div>';
-    } else if (!answered && SESSION.revealed) {
-      h += '<div class="self-row"><button class="btn bad" type="button" data-action="self" data-ok="0">还要再看</button><button class="btn primary" type="button" data-action="self" data-ok="1">已经掌握</button></div>';
     } else {
       h += '<div class="quiz-actions single"><button class="btn primary" type="button" data-action="next">' + (isLast ? (SESSION.mode === "round" ? "完成本轮" : "查看结果") : "下一题") + '</button></div>';
     }
@@ -2108,6 +2249,20 @@
   function currentItem() {
     if (!SESSION) return null;
     return ITEM_BY_ID.get(SESSION.ids[SESSION.index]) || null;
+  }
+  function cancelAutoAdvance() {
+    if (AUTO_ADVANCE_TIMER) { clearTimeout(AUTO_ADVANCE_TIMER); AUTO_ADVANCE_TIMER = 0; }
+  }
+  function scheduleAutoAdvance() {
+    cancelAutoAdvance();
+    AUTO_ADVANCE_TIMER = setTimeout(function () {
+      AUTO_ADVANCE_TIMER = 0;
+      if (!SESSION || SESSION.done) return;
+      const q = currentItem();
+      const a = q && SESSION.answers[q.id];
+      if (!a || !a.ok || a.viewed) return;
+      advance();
+    }, 900);
   }
   function submitCurrent() {
     const q = currentItem();
@@ -2127,11 +2282,16 @@
       SESSION.total += 1;
       recordAnswer(q, ok, SESSION.mode === "round" ? SESSION.round : null);
       render();
+      // 答对自动进入下一题；答错停留看解析。
+      if (ok) scheduleAutoAdvance();
     } else {
-      SESSION.revealed = true;
-      SESSION.revealedIds = SESSION.revealedIds || {};
-      SESSION.revealedIds[q.id] = true;
-      saveSession();
+      // 名词解释/简答：查看参考答案即自动记为“已看”，不再强迫点“记住了/没记住”。
+      SESSION.answers[q.id] = { selected: selected, value: value, ok: true, revealed: true, viewed: true };
+      SESSION.correct += 1;
+      SESSION.total += 1;
+      SESSION.revealed = false;
+      if (SESSION.revealedIds) delete SESSION.revealedIds[q.id];
+      recordAnswer(q, true, SESSION.mode === "round" ? SESSION.round : null);
       render();
     }
   }
@@ -2186,6 +2346,7 @@
     saveSession();
   }
   function stepQuestion(delta) {
+    cancelAutoAdvance();
     if (!SESSION || SESSION.done) return;
     const target = SESSION.index + Number(delta || 0);
     if (target < 0) { toast("已经是第一题"); return; }
@@ -2196,6 +2357,7 @@
     render();
   }
   function jumpToQuestion(index) {
+    cancelAutoAdvance();
     if (!SESSION || SESSION.done) return;
     const target = clamp(Number(index) || 0, 0, SESSION.ids.length - 1);
     closeQuizNav();
@@ -2208,7 +2370,7 @@
     if (!q) return { cls: "todo", label: "未答" };
     if (SESSION.mode === "read") return { cls: idx === SESSION.index ? "current" : "todo", label: idx === SESSION.index ? "当前" : "待复习" };
     const a = SESSION.answers && SESSION.answers[q.id];
-    if (a) return { cls: a.ok ? "ok" : "bad", label: a.ok ? "答对" : "答错" };
+    if (a) return { cls: a.ok ? "ok" : "bad", label: a.viewed ? "已看" : (a.ok ? "答对" : "答错") };
     if ((SESSION.revealedIds && SESSION.revealedIds[q.id]) || (idx === SESSION.index && SESSION.revealed)) return { cls: "seen", label: "已看答案" };
     if (SESSION.mode === "round" && SESSION.round && state && state.rounds && state.rounds[SESSION.round] && state.rounds[SESSION.round].done && state.rounds[SESSION.round].done[q.id] === "skipped") {
       return { cls: "skip", label: "跳过" };
@@ -2262,6 +2424,7 @@
     advance();
   }
   function advance() {
+    cancelAutoAdvance();
     if (!SESSION) return;
     if (SESSION.index >= SESSION.ids.length - 1) {
       finishSession();
@@ -2273,6 +2436,8 @@
     render();
   }
   function exitQuiz() {
+    cancelAutoAdvance();
+    if (SESSION && SESSION.mode === "readall") { SESSION = null; go("quiz"); return; }
     if (SESSION && !SESSION.done) {
       const q = currentItem();
       if (q && SESSION.answers[q.id]) {
@@ -2308,9 +2473,11 @@
       const src = sourceItems();
       const done = src.filter(function (q) { return !!state.rounds[SESSION.round].done[q.id]; }).length;
       h += '<div class="notice ink">本轮进度 ' + done + ' / ' + src.length + ' 道。跳过和未掌握都已记录；回到三轮页可继续下一轮或重做。</div>';
+    } else if (SESSION.poolTotal) {
+      h += '<div class="notice ink">题库共 ' + SESSION.poolTotal + ' 道。点“换一组”会按“最久没练”优先取题，不会反复卡在同一批。</div>';
     }
     h += '<div class="btn-row"><button class="btn primary" type="button" data-action="session-home">回到首页</button>' +
-      (SESSION.mode === "round" ? '<button class="btn" type="button" data-action="session-rounds">三轮复习</button>' : '<button class="btn" type="button" data-action="session-again">下一组 ' + (SESSION.mode === "termguess" ? 10 : BATCH_SIZE) + ' 题</button>') + '</div>';
+      (SESSION.mode === "round" ? '<button class="btn" type="button" data-action="session-rounds">三轮复习</button>' : '<button class="btn" type="button" data-action="session-again">换一组 ' + (SESSION.mode === "termguess" ? 10 : BATCH_SIZE) + ' 题</button>') + '</div>';
     if (wrongs.length) {
       h += '<div class="section-head"><h2>本次错题</h2></div><div class="wrong-list">';
       wrongs.forEach(function (x) {
@@ -3669,6 +3836,7 @@
 
   /* ---------------- 事件 ---------------- */
   function handleClick(e) {
+    cancelAutoAdvance();
     const termEl = e.target.closest('[data-action="term"]');
     if (termEl) { e.preventDefault(); openTerm(termEl.getAttribute("data-term")); return; }
     const glossEl = e.target.closest('[data-action="gloss"]');
@@ -3699,6 +3867,24 @@
       case "start-all-bank": startAllBank(); break;
       case "start-term-guess": startTermGuess(); break;
       case "start-read": startReadDrill(); break;
+      case "read-exit": SESSION = null; go("quiz"); break;
+      case "read-chapter": ui.readChapter = actEl.getAttribute("data-value") || ""; render(); break;
+      case "read-unseen-toggle": ui.readOnlyUnseen = !ui.readOnlyUnseen; render(); break;
+      case "read-toggle": {
+        const item = actEl.closest(".read-item");
+        if (item) {
+          const opened = item.classList.toggle("open");
+          actEl.setAttribute("aria-expanded", opened ? "true" : "false");
+          if (opened) {
+            const slot = item.querySelector(".read-fig-slot");
+            if (slot && !slot.innerHTML.trim()) {
+              const q = ITEM_BY_ID.get(slot.getAttribute("data-fig-qid") || "");
+              if (q) slot.innerHTML = renderAIFigures(q);
+            }
+          }
+        }
+        break;
+      }
       case "read-know": markRead(true); break;
       case "read-again": markRead(false); break;
       case "opt": {
@@ -3947,6 +4133,7 @@
     getData: function () { return DATA; },
     getUsefulExplanation: function (id) { const q = ITEM_BY_ID.get(id); return q ? usefulExplanation(q) : ""; },
     getAIPrompt: function (id) { const q = ITEM_BY_ID.get(id); return q ? aiPrompt(q) : ""; },
+    pickNextBatch: function () { return takeBatch(sourceItems()).map(function (q) { return q.id; }); },
     aiDefault: function () { return { endpoint: AI_DEFAULT.endpoint, model: AI_DEFAULT.model }; },
     getAIConfig: function () { return loadAIConfig(); },
     getSession: function () { return SESSION ? JSON.parse(JSON.stringify({ ids: SESSION.ids, index: SESSION.index, mode: SESSION.mode, round: SESSION.round, done: SESSION.done, total: SESSION.total, correct: SESSION.correct })) : null; },

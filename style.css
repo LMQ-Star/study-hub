@@ -1071,3 +1071,97 @@ body.hub-mode #tabbar { display: none; }
   .clean-quiz .read-why, .clean-quiz .fb-text { font-size: 17px; }
   .clean-quiz .qp-mid span { font-size: 12.5px; }
 }
+/* ---------------- 1.0.19 看题背答案：全部题目一页展示、滑过自动标绿 ---------------- */
+.read-all-page { max-width: 760px; margin: 0 auto; padding-bottom: 44px; }
+.read-all-top {
+  position: sticky; top: 0; z-index: 30; display: flex; align-items: center; gap: 10px;
+  margin-top: -14px; padding: 16px 0 10px;
+  background: var(--card); background: color-mix(in srgb, var(--card) 94%, transparent);
+  -webkit-backdrop-filter: blur(18px); backdrop-filter: blur(18px);
+}
+.read-all-top .back {
+  flex: 0 0 42px; width: 42px; height: 42px; border-radius: 50%; border: 1px solid var(--line);
+  background: var(--card); color: var(--ink); font-size: 25px; line-height: 1; padding-bottom: 3px;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, .04); display: grid; place-items: center;
+}
+.read-all-title { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.15; }
+.read-all-title b { font-size: 19px; font-weight: 780; letter-spacing: -.2px; }
+.read-all-title span { font-size: 13px; color: var(--muted); margin-top: 3px; font-variant-numeric: tabular-nums; }
+.read-all-filter {
+  flex: 0 0 auto; border: 0; border-radius: 999px; min-height: 36px; padding: 0 13px;
+  background: var(--card); color: var(--muted); font-size: 13.5px; font-weight: 650;
+  box-shadow: 0 1px 5px rgba(0, 0, 0, .05); cursor: pointer;
+}
+.read-all-filter.active { background: var(--accent); color: #fff; }
+.read-all-progress { height: 4px; border-radius: 999px; background: var(--card2); overflow: hidden; margin: 2px 0 12px; }
+.read-all-progress > i { display: block; height: 100%; background: var(--good, #1f8a4c); border-radius: 999px; transition: width .25s ease; }
+.read-all-chips {
+  display: flex; gap: 8px; overflow-x: auto; padding: 2px 14px 12px; margin: 0 -14px;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch;
+}
+.read-all-chips::-webkit-scrollbar { display: none; }
+.read-all-chips .chip { flex: 0 0 auto; white-space: nowrap; min-height: 38px; padding: 0 14px; font-size: 14px; }
+.read-all-list { display: flex; flex-direction: column; gap: 12px; }
+.read-item {
+  background: var(--card); border-radius: 20px; padding: 16px 16px 14px;
+  box-shadow: 0 1px 10px rgba(0, 0, 0, .045); border: 1.5px solid transparent;
+  transition: border-color .2s ease, background .2s ease; scroll-margin-top: 74px;
+}
+:root[data-theme="dark"] .read-item { box-shadow: 0 1px 14px rgba(0, 0, 0, .24); }
+.read-item.seen { border-color: rgba(31, 138, 76, .22); }
+.read-item-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.read-idx { font-size: 13px; font-weight: 750; color: var(--muted); font-variant-numeric: tabular-nums; min-width: 24px; }
+.read-state {
+  margin-left: auto; width: 19px; height: 19px; border-radius: 50%;
+  border: 1.8px solid var(--line); display: grid; place-items: center; transition: all .2s ease;
+}
+.read-state i { display: none; width: 8px; height: 8px; border-radius: 50%; background: #fff; }
+.read-item.seen .read-state { background: var(--good, #1f8a4c); border-color: var(--good, #1f8a4c); }
+.read-item.seen .read-state i { display: block; }
+.read-item .read-stem { font-size: 18px; line-height: 1.55; font-weight: 720; margin: 0 0 12px; color: var(--text); font-family: var(--serif, inherit); }
+.read-item .read-material { font-size: 14.5px; line-height: 1.7; background: var(--card2); border-radius: 13px; padding: 11px 12px; margin-bottom: 11px; }
+.read-item .read-options { display: flex; flex-direction: column; gap: 8px; margin-top: 0; }
+.read-item .read-option {
+  display: flex; align-items: flex-start; gap: 10px; padding: 10px 11px; border-radius: 13px;
+  border: 1.2px solid var(--line); background: var(--card); font-size: 15.5px; line-height: 1.5;
+}
+.read-item .read-option .k {
+  flex: 0 0 26px; width: 26px; height: 26px; border-radius: 8px; background: var(--card2);
+  color: var(--muted); font-size: 13px; font-weight: 750; display: grid; place-items: center;
+}
+.read-item .read-option .txt { flex: 1; min-width: 0; }
+.read-item .read-option.correct { border-color: rgba(31, 138, 76, .5); background: var(--good-soft); }
+.read-item .read-option.correct .k { background: var(--good, #1f8a4c); color: #fff; }
+.read-answer-block {
+  padding: 12px 13px; border-radius: 14px; background: var(--good-soft);
+  border: 1px solid rgba(31, 138, 76, .24);
+}
+.read-answer-block span { display: block; font-size: 12.5px; font-weight: 700; color: var(--good, #1f8a4c); margin-bottom: 4px; }
+.read-answer-block b { display: block; font-size: 16.5px; line-height: 1.65; font-weight: 620; color: var(--text); white-space: pre-line; }
+.read-explain-toggle {
+  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  margin-top: 12px; padding: 10px 2px 2px; border: 0; border-top: 1px solid var(--line);
+  background: transparent; color: var(--accent); font-size: 15px; font-weight: 720; cursor: pointer;
+}
+.read-explain-toggle i { font-style: normal; font-size: 18px; color: var(--muted); transition: transform .2s ease; }
+.read-item.open .read-explain-toggle i { transform: rotate(180deg); }
+.read-explain-body { display: none; padding-top: 6px; }
+.read-item.open .read-explain-body { display: block; animation: readFade .18s ease; }
+@keyframes readFade { from { opacity: 0; transform: translateY(-3px); } to { opacity: 1; transform: none; } }
+.read-item .read-why {
+  margin-top: 6px; padding-top: 0; border-top: 0; font-size: 16.5px; line-height: 1.75;
+  white-space: pre-line; color: var(--text);
+}
+.read-item .explain-tip { margin-top: 9px; font-size: 13px; color: var(--muted); }
+.read-item .explain-ai { margin-top: 10px; }
+.read-item .ai-figure { margin-top: 12px; }
+@media (max-width: 640px) {
+  .read-item { border-radius: 18px; padding: 15px 14px 13px; }
+  .read-item .read-stem { font-size: 17.5px; }
+  .read-item .read-option { font-size: 15px; }
+  .read-answer-block b { font-size: 16px; }
+}
+
+.read-fig-slot { margin-top: 12px; }
+.read-fig-slot:empty { display: none; }
+
