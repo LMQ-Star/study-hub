@@ -60,7 +60,8 @@
   const AI_ANSWER_CACHE_KEY = "studyhub:v1:ai-answers";
   const AI_META_TTL = 90 * 1000;
   const AI_CACHE_LIMIT = 120;
-  const AI_FREE_MODEL = "opencode-zen/deepseek-v4.1-flash-free";
+  const AI_FREE_MODEL = "dashscope-aliyuncs/deepseek-v4.1-flash-1214";
+  const AI_LEGACY_FREE_MODEL = "opencode-zen/deepseek-v4.1-flash-free";
   const AI_DEFAULT = { endpoint: "https://8e3ee4ee32aa19.app.lhr.life/v1/chat/completions", model: AI_FREE_MODEL, key: "" };
   const AI_LEGACY_ENDPOINT = "https://api.deepseek.com/chat/completions";
   const AI_LOCAL_ENDPOINT = "http://127.0.0.1:8899/v1/chat/completions";
@@ -2522,7 +2523,9 @@
       const oldDeepSeekDefault = savedEndpoint === AI_LEGACY_ENDPOINT && savedModel === "deepseek-chat" && !savedKey;
       // 旧版匿名 Serveo 地址最多 10 分钟就会失效；没有自定义 Key 时直接迁回免费默认。
       const legacyServeoDefault = isLegacyTunnelEndpoint(savedEndpoint) && !savedKey;
-      if (oldDeepSeekDefault || legacyServeoDefault) return Object.assign({}, AI_DEFAULT);
+      // 内置免费模型已升级为百炼 DeepSeek-V4.1-Flash-1214；旧的免费模型配置自动迁移。
+      const oldFreeDefault = savedModel === AI_LEGACY_FREE_MODEL && !savedKey && isAutoAIEndpoint(savedEndpoint);
+      if (oldDeepSeekDefault || legacyServeoDefault || oldFreeDefault) return Object.assign({}, AI_DEFAULT);
       return Object.assign({}, AI_DEFAULT, saved);
     } catch (e) { return Object.assign({}, AI_DEFAULT); }
   }
@@ -2926,7 +2929,7 @@
     }
     function fallbackLocal(endpoint, model, originalError) {
       if (signal && signal.aborted) return Promise.reject(originalError);
-      if (endpoint === AI_LOCAL_ENDPOINT) return Promise.reject(originalError);
+      if (endpoint === AI_LOCAL_ENDPOINT || !canProbeLocalAI()) return Promise.reject(originalError);
       return call(AI_LOCAL_ENDPOINT, model).catch(function () { throw originalError; });
     }
     const configuredEndpoint = str(cfg.endpoint || AI_DEFAULT.endpoint).trim() || AI_DEFAULT.endpoint;

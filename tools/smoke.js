@@ -92,7 +92,7 @@ const server = http.createServer((req, res) => {
       body: JSON.stringify({
         files: {
           "ai-endpoint.json": {
-            content: JSON.stringify({ endpoint: freshTunnelEndpoint, model: "opencode-zen/deepseek-v4.1-flash-free" })
+            content: JSON.stringify({ endpoint: freshTunnelEndpoint, model: "dashscope-aliyuncs/deepseek-v4.1-flash-1214" })
           }
         }
       })
@@ -103,7 +103,7 @@ const server = http.createServer((req, res) => {
     headers: { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" },
     body: JSON.stringify({
       endpoint: staleRawEndpoint,
-      model: "opencode-zen/deepseek-v4.1-flash-free"
+      model: "dashscope-aliyuncs/deepseek-v4.1-flash-1214"
     })
   }));
   await page.goto(base, { waitUntil: "networkidle" });
@@ -319,7 +319,7 @@ const server = http.createServer((req, res) => {
   assert.strictEqual(await page.locator("#aiKey").getAttribute("type"), "password", "API key is masked");
   const freeDefault = await page.evaluate(() => window.__MH_TEST__.aiDefault());
   assert(/^https:\/\/[a-z0-9-]+\.app\.lhr\.life\/v1\/chat\/completions$/.test(freeDefault.endpoint), "free default is localhost.run endpoint: " + freeDefault.endpoint);
-  assert.strictEqual(freeDefault.model, "opencode-zen/deepseek-v4.1-flash-free", "free default model constant");
+  assert.strictEqual(freeDefault.model, "dashscope-aliyuncs/deepseek-v4.1-flash-1214", "free default model constant");
   const openSettings = async function () {
     await page.evaluate(() => { location.hash = "#/home?subject=anatomy"; });
     await page.waitForSelector("#main .hero");
@@ -329,7 +329,7 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai"));
   await openSettings();
   assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), freeDefault.endpoint, "free default endpoint");
-  assert.strictEqual(await page.locator("#aiModel").inputValue(), "opencode-zen/deepseek-v4.1-flash-free", "free default model");
+  assert.strictEqual(await page.locator("#aiModel").inputValue(), "dashscope-aliyuncs/deepseek-v4.1-flash-1214", "free default model");
   await page.screenshot({ path: path.join(OUT, "settings-ai.png"), fullPage: true });
 
   // 旧匿名 Serveo 地址自动迁移，不破坏用户自定义 DeepSeek 配置
@@ -338,11 +338,11 @@ const server = http.createServer((req, res) => {
     "https://aa6530ea6cf662dd-114-221-1-70.serveousercontent.com/v1/chat/completions"
   ]) {
     await page.evaluate((ep) => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
-      endpoint: ep, model: "opencode-zen/deepseek-v4.1-flash-free", key: ""
+      endpoint: ep, model: "dashscope-aliyuncs/deepseek-v4.1-flash-1214", key: ""
     })), oldEndpoint);
     await openSettings();
     assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), freeDefault.endpoint, "legacy Serveo migrated: " + oldEndpoint);
-    assert.strictEqual(await page.locator("#aiModel").inputValue(), "opencode-zen/deepseek-v4.1-flash-free", "legacy Serveo model migrated");
+    assert.strictEqual(await page.locator("#aiModel").inputValue(), "dashscope-aliyuncs/deepseek-v4.1-flash-1214", "legacy Serveo model migrated");
     assert.strictEqual(await page.locator("#aiKey").inputValue(), "", "legacy Serveo key stays empty");
   }
   await page.evaluate(() => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
@@ -363,6 +363,14 @@ const server = http.createServer((req, res) => {
 
   // 公网失败时，电脑端回退到本机 127.0.0.1:8899
   fallbackMode = true;
+  await page.evaluate(() => {
+    try {
+      Object.defineProperty(navigator, "userAgent", {
+        get: () => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+        configurable: true
+      });
+    } catch (e) {}
+  });
   await page.click('#tabbar [data-path="quiz"]');
   await page.waitForSelector(".chapter-btn");
   await page.click(".chapter-btn");

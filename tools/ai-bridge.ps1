@@ -33,7 +33,7 @@ $aiHubRoot = "E:\deepseek-harness\default-workspace\ai-hub"
 $relayScript = Join-Path $aiHubRoot "scripts\relay_up.ps1"
 $magpieExe = Join-Path $env:LOCALAPPDATA "Programs\magpie\magpie.exe"
 $gistId = "aacfa442254b722d06b78f4ff05e5d86"
-$model = "opencode-zen/deepseek-v4.1-flash-free"
+$model = "dashscope-aliyuncs/deepseek-v4.1-flash-1214"
 $origin = "https://lmq-star.github.io"
 $localHealth = "http://127.0.0.1:8899/health"
 $tunnelProvider = "localhost.run"
@@ -312,12 +312,13 @@ function Read-State {
         tunnelPid = $tunnelPid
         provider = [string]$raw.provider
         publishedEndpoint = [string]$raw.publishedEndpoint
+        publishedModel = [string]$raw.publishedModel
         failCount = [int]$raw.failCount
         gistSynced = [bool]$raw.gistSynced
       }
     } catch { }
   }
-  return @{ endpoint = ""; tunnelPid = 0; provider = ""; publishedEndpoint = ""; failCount = 0; gistSynced = $false }
+  return @{ endpoint = ""; tunnelPid = 0; provider = ""; publishedEndpoint = ""; publishedModel = ""; failCount = 0; gistSynced = $false }
 }
 
 function Save-State {
@@ -327,6 +328,7 @@ function Save-State {
     tunnelPid = [int]$State.tunnelPid
     provider = $tunnelProvider
     publishedEndpoint = [string]$State.publishedEndpoint
+    publishedModel = [string]$State.publishedModel
     failCount = [int]$State.failCount
     gistSynced = [bool]$State.gistSynced
     updatedAt = (Get-Date).ToUniversalTime().ToString("o")
@@ -369,10 +371,11 @@ function Invoke-Bridge {
     if ($state.provider -ne $tunnelProvider) { $state.gistSynced = $false }
   }
 
-  if (-not $state.gistSynced -or $state.publishedEndpoint -ne $state.endpoint) {
+  if (-not $state.gistSynced -or $state.publishedEndpoint -ne $state.endpoint -or $state.publishedModel -ne $model) {
     if (Publish-Endpoint $state.endpoint) {
       $state.gistSynced = $true
       $state.publishedEndpoint = $state.endpoint
+      $state.publishedModel = $model
     }
   }
 

@@ -23,7 +23,7 @@
 - 解析只保留真正有信息量的内容，模板化的“先分点作答/先记住答案”和空占位不显示；每道题都可在答完后点“问 AI”用通俗的话再讲一遍。
 - 刷题不会的题不用硬做：题目顶部可点“上一题 / 下一题”、点“题卡 N / 20”查看整组题目和状态并任意跳转；手机可左右滑动切题，电脑可用方向键 ← → 切题。未答题直接切走不会被算作答错或跳过，回来时草稿仍保留。
 - 问 AI 会流式输出（先出字再逐步补全），同一道题同一配置的讲解会缓存在本机，再次点“问 AI”秒回；点“重新生成”才会重新请求。回答按“一句话结论 / 为什么对错 / 其他选项为什么错 / 易错点或口诀”排版，正确选项绿色 ✓、错误选项红色 ✗，顶部还有正确答案和你的选择速览卡。
-- 问 AI 默认使用 OpenCode 的 DeepSeek V4.1 Flash 免费模型（`opencode-zen/deepseek-v4.1-flash-free`），经本机小喜鹊 `127.0.0.1:3425` → ai-hub `127.0.0.1:8899` → 免费 `localhost.run` HTTPS 隧道转发；浏览器默认不需要 API Key。
+- 问 AI 默认使用阿里云百炼的 DeepSeek V4.1 Flash 1214（`dashscope-aliyuncs/deepseek-v4.1-flash-1214`），经本机小喜鹊 `127.0.0.1:3425` → ai-hub `127.0.0.1:8899` → `localhost.run` HTTPS 隧道转发；阿里云 API Key 只保存在本机 Magpie 配置中，**不写入仓库、前端或 Gist**，浏览器默认不需要填写 Key。
 - 手机和电脑使用免费 AI 时，网页会自动读取公开 Gist 里发布的最新隧道入口，**无需手动改地址**；当前页面会短暂缓存已解析的入口（90 秒），避免每次点“问 AI”都重复查询。电脑端会先快速探测本机 `http://127.0.0.1:8899/health`，能连上时直接走本机（绕开公网隧道，通常更快），探测不到再走公网；公网失败时也会自动回退本机 `http://127.0.0.1:8899/v1/chat/completions`。旧版匿名 Serveo 地址（`*.serveousercontent.com`）已废弃，无 Key 的旧配置会自动迁回免费默认；用户自行填写的 DeepSeek 地址/模型/Key 会保留。
 - 题库内容不是南华大学官方期末真题；解析为自拟，模拟卷是按 100 分制搭建的练习结构，具体题型和分值以任课老师为准。
 
@@ -33,7 +33,7 @@
 - **网页如何发现新入口**：`app.js` 的 `resolveAITarget()` 在免费默认模式下优先请求 `https://api.github.com/gists/aacfa442254b722d06b78f4ff05e5d86`（GitHub API 无 CDN 缓存），失败时回退到 raw 地址；请求失败会刷新发现并重试一次，仍失败且在本机时回退 `http://127.0.0.1:8899/v1/chat/completions`。电脑端每次问 AI 前还会用 0.7 秒超时探测本机 `/health`，本机可用就直接走本机，不必经过可能被免费隧道限速的公网链路。
 - **运行依赖**：
   - 本机小喜鹊（Magpie），监听 `127.0.0.1:3425`；
-  - ai-hub 反代：`E:\deepseek-harness\default-workspace\ai-hub`，`config.json` 中 `magpie` 启用、`cors_origins` 含 `https://lmq-star.github.io`，`hub/relay.py` 保留 CORS/OPTIONS 处理并监听 `127.0.0.1:8899`；
+  - ai-hub 反代：`E:\deepseek-harness\default-workspace\ai-hub`，`config.json` 中 `magpie` 启用、`cors_origins` 含 `https://lmq-star.github.io`，`hub/relay.py` 保留 CORS/OPTIONS 处理并监听 `127.0.0.1:8899`；公网入口只允许来自 `https://lmq-star.github.io` 的 Origin 调用 `/v1/*`，禁止公网访问 `/admin*` 和面板，并对公网请求做每分钟 40 次限流，避免入口被滥用消耗百炼额度；
   - Windows OpenSSH `ssh.exe`、PowerShell 7（`C:\AIPowerShell7\pwsh.exe`）、GitHub CLI `gh`（已登录 LMQ-Star，具备 gist 权限）；
   - 仓库不保存任何 API Key、令牌或私钥。
 - **电脑重启 / 断线后的行为**：Windows 计划任务 `StudyHub AI Bridge` 在用户登录后约 20 秒运行一次，并每 2 分钟做一次轻量自检（只检查本地端口、Magpie 上游、`8899/health` 与公网 `/health`，正常时几秒内退出）。发现 Magpie / ai-hub / 隧道进程退出或公网不可达时会自动拉起并重启隧道，把新入口写回 Gist；网页下一次点“问 AI”会自动使用新入口。旧的 `MagpieKeepalive` 保持禁用，不会恢复。
