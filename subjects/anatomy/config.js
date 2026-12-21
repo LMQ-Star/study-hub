@@ -15,7 +15,7 @@
     examDate: "2026-12-23",
     dataUrl: "subjects/anatomy/data.js",
     legacyKey: "anatomy_review_v1",
-    dataVersion: "2.0",
+    dataVersion: "2.0.18",
     hubTotal: 3197,
     stats: { items: 3197, source: 347, terms: 245, notes: 210, textbook: 109, memory: 101, sections: 12, chapters: 5 },
     labels: {

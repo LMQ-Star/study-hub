@@ -1378,23 +1378,29 @@
     if (location.hash === target) render();
     else location.hash = target;
   }
-  function loadSubjectScript(sub) {
+  function loadSubjectScript(sub, attempt) {
     return new Promise(function (resolve, reject) {
       try { delete window.__DATA__; } catch (e) { window.__DATA__ = undefined; }
       const s = document.createElement("script");
-      s.src = sub.dataUrl + (sub.dataVersion ? "?v=" + encodeURIComponent(sub.dataVersion) : "");
+      const bust = attempt ? ("&r=" + Date.now()) : "";
+      s.src = sub.dataUrl + (sub.dataVersion ? "?v=" + encodeURIComponent(sub.dataVersion) : "?v=1") + bust;
       s.async = true;
+      let settled = false;
+      function finish(ok, value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        if (s.parentNode) s.parentNode.removeChild(s);
+        if (ok) resolve(value); else reject(value);
+      }
+      const timer = setTimeout(function () { finish(false, new Error("subject data timeout")); }, 10000);
       s.onload = function () {
         let data = window.__DATA__ || null;
         try { delete window.__DATA__; } catch (e) { window.__DATA__ = undefined; }
-        if (s.parentNode) s.parentNode.removeChild(s);
-        if (data) resolve(data);
-        else reject(new Error("empty subject data"));
+        if (data) finish(true, data);
+        else finish(false, new Error("empty subject data"));
       };
-      s.onerror = function () {
-        if (s.parentNode) s.parentNode.removeChild(s);
-        reject(new Error("subject data failed"));
-      };
+      s.onerror = function () { finish(false, new Error("subject data failed")); };
       document.head.appendChild(s);
     });
   }
@@ -1411,7 +1417,25 @@
     ui.mockIndex = 0;
     BASE_BANK = normalizeBank({});
     try {
-      const raw = await loadSubjectScript(sub);
+      let raw = null;
+      let lastErr = null;
+      for (let attempt = 0; attempt < 2; attempt++) {
+        try {
+          raw = await loadSubjectScript(sub, attempt);
+          lastErr = null;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (token !== loadToken) return false;
+          if (attempt === 0) {
+            const ld = document.querySelector("#main .loading");
+            if (ld) ld.textContent = "网络较慢，正在重新加载题库…";
+            await new Promise(function (resolve) { setTimeout(resolve, 500); });
+            if (token !== loadToken) return false;
+          }
+        }
+      }
+      if (!raw) throw lastErr || new Error("subject data failed");
       if (token !== loadToken) return false;
       STORE_KEY = "studyhub:v1:" + sub.id;
       LEGACY_KEY = sub.legacyKey || "";
@@ -1474,7 +1498,7 @@
       ensureSubject(sub).then(function (ok) {
         if (seq !== renderSeq) return;
         if (!ok) {
-          main.innerHTML = emptyBlock("科", "题库没有加载成功", "检查网络后再试一次。", '<button class="btn primary" data-action="subjects">回到科目中心</button>');
+          main.innerHTML = emptyBlock("科", "题库没有加载成功", "网络有点慢，点下面按钮再试一次。", '<button class="btn primary" type="button" data-action="retry-load">重新加载</button><button class="btn" type="button" data-action="subjects">科目中心</button>');
           renderTabbar("subjects");
           return;
         }
@@ -3655,6 +3679,7 @@
     switch (action) {
       case "fig": openFigure(actEl.getAttribute("data-file")); break;
       case "nav": go(actEl.getAttribute("data-path") || "home"); break;
+      case "retry-load": location.reload(); break;
       case "subjects": go("subjects"); break;
       case "open-subject": {
         const sid = actEl.getAttribute("data-subject") || "";
