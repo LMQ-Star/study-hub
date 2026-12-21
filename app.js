@@ -70,7 +70,7 @@
     "https://api.github.com/gists/" + AI_GIST_ID,
     "https://gist.githubusercontent.com/LMQ-Star/" + AI_GIST_ID + "/raw/ai-endpoint.json"
   ];
-  const AI_TUNNEL_HOSTS = ["serveousercontent.com", "lhr.life", "trycloudflare.com", "loca.lt"];
+  const AI_TUNNEL_HOSTS = ["serveousercontent.com", "lhr.life", "trycloudflare.com", "loca.lt", "tunnelmole.net"];
   let ui = {
     filter: { type: "", period: "", chapter: "", topic: "", source: "" },
     shuffle: false,

@@ -3,8 +3,8 @@
 # Keeps the free "Ask AI" path alive on the PC:
 #   1. Magpie local gateway       -> 127.0.0.1:3425
 #   2. ai-hub relay (OpenAI API)  -> 127.0.0.1:8899 (with CORS for the site)
-#   3. localhost.run HTTPS tunnel -> https://<random>.app.lhr.life -> 8899
-#      (free, no account, no 10-minute Serveo expiry)
+#   3. Tunnelmole HTTPS tunnel   -> https://<random>.tunnelmole.net -> 8899
+#      (free HTTPS tunnel, much faster than throttled localhost.run)
 #   4. Publishes the current public endpoint to the public gist
 #      aacfa442254b722d06b78f4ff05e5d86 (file ai-endpoint.json) so the
 #      static site on phone/PC can discover the newest URL automatically.
@@ -36,8 +36,9 @@ $gistId = "aacfa442254b722d06b78f4ff05e5d86"
 $model = "dashscope-aliyuncs/deepseek-v4.1-flash-1214"
 $origin = "https://lmq-star.github.io"
 $localHealth = "http://127.0.0.1:8899/health"
-$tunnelProvider = "localhost.run"
-$tunnelHostRegex = "https://[a-z0-9-]+\.app\.lhr\.life"
+$tunnelProvider = "tunnelmole"
+$tunnelHostRegex = "https://[a-zA-Z0-9-]+\.tunnelmole\.net"
+$tunnelmoleBin = Join-Path $env:LOCALAPPDATA "StudyHubTools\tunnelmole\node_modules\tunnelmole\dist\bin\tunnelmole.js"
 
 function Write-Log {
   param([string]$Message)
@@ -99,16 +100,19 @@ function Test-PublicEndpoint {
 }
 
 function Get-TunnelProcess {
-  $procs = @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match "localhost\.run" -and $_.CommandLine -match "8899" } |
+  $procs = @(Get-CimInstance Win32_Process -Filter "Name='node.exe'" -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match "tunnelmole" -and $_.CommandLine -match "8899" } |
     Sort-Object CreationDate -Descending)
   if ($procs.Count -gt 0) { return $procs[0] }
   return $null
 }
 
 function Stop-TunnelProcesses {
-  $procs = @(Get-CimInstance Win32_Process -Filter "Name='ssh.exe'" -ErrorAction SilentlyContinue |
-    Where-Object { $_.CommandLine -match "8899" -and ($_.CommandLine -match "localhost\.run" -or $_.CommandLine -match "serveo\.net") })
+  $procs = @(Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+    Where-Object {
+      ($_.Name -eq "node.exe" -and $_.CommandLine -match "tunnelmole" -and $_.CommandLine -match "8899") -or
+      ($_.Name -eq "ssh.exe" -and $_.CommandLine -match "8899" -and ($_.CommandLine -match "localhost\.run" -or $_.CommandLine -match "serveo\.net"))
+    })
   foreach ($p in $procs) {
     Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
   }
@@ -211,26 +215,17 @@ function Start-Tunnel {
   Stop-TunnelProcesses
   Start-Sleep -Milliseconds 400
   Remove-Item -Force $tunnelOut, $tunnelErr -ErrorAction SilentlyContinue
-  $ssh = Get-Command ssh.exe -ErrorAction SilentlyContinue
-  if (-not $ssh) { Write-Log "ssh.exe not found"; return $null }
-  $arguments = @(
-    "-o", "StrictHostKeyChecking=no",
-    "-o", "UserKnownHostsFile=NUL",
-    "-o", "ServerAliveInterval=30",
-    "-o", "ServerAliveCountMax=3",
-    "-o", "ExitOnForwardFailure=yes",
-    "-T",
-    "-R", "80:127.0.0.1:8899",
-    "nokey@localhost.run"
-  )
+  if (-not (Test-Path -LiteralPath $tunnelmoleBin)) { Write-Log ("tunnelmole CLI not found at " + $tunnelmoleBin); return $null }
+  $node = Get-Command node.exe -ErrorAction SilentlyContinue
+  if (-not $node) { Write-Log "node.exe not found"; return $null }
   try {
-    $proc = Start-Process -FilePath $ssh.Source -ArgumentList $arguments -PassThru -WindowStyle Hidden `
+    $proc = Start-Process -FilePath $node.Source -ArgumentList @($tunnelmoleBin, "8899") -PassThru -WindowStyle Hidden `
       -RedirectStandardOutput $tunnelOut -RedirectStandardError $tunnelErr -ErrorAction Stop
   } catch {
-    Write-Log ("failed to launch localhost.run ssh: " + $_.Exception.Message)
+    Write-Log ("failed to launch tunnelmole: " + $_.Exception.Message)
     return $null
   }
-  Write-Log ("launched localhost.run ssh pid=" + $proc.Id)
+  Write-Log ("launched tunnelmole pid=" + $proc.Id)
   $endpoint = ""
   for ($i = 0; $i -lt 35; $i++) {
     Start-Sleep -Seconds 1
@@ -244,18 +239,18 @@ function Start-Tunnel {
     }
     $proc.Refresh()
     if ($proc.HasExited) {
-      Write-Log ("localhost.run ssh exited early code=" + $proc.ExitCode)
+      Write-Log ("tunnelmole exited early code=" + $proc.ExitCode)
       break
     }
   }
   if ($endpoint) {
     if (Test-PublicEndpoint -Endpoint $endpoint -Attempts 4 -TimeoutSec 6) {
-      Write-Log ("new localhost.run endpoint: " + $endpoint + " pid=" + $proc.Id)
+      Write-Log ("new tunnelmole endpoint: " + $endpoint + " pid=" + $proc.Id)
       return @{ endpoint = $endpoint; pid = [int]$proc.Id }
     }
-    Write-Log ("localhost.run URL appeared but public health check failed: " + $endpoint)
+    Write-Log ("tunnelmole URL appeared but public health check failed: " + $endpoint)
   } else {
-    Write-Log "localhost.run tunnel URL did not appear"
+    Write-Log "tunnelmole tunnel URL did not appear"
   }
   try { $proc.Refresh(); if (-not $proc.HasExited) { Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue } } catch { }
   return $null
@@ -353,8 +348,8 @@ function Invoke-Bridge {
 
   if (-not $healthy) {
     if ($ForceRestart) { Write-Log "ForceRestart requested" }
-    elseif (-not $proc) { Write-Log "no localhost.run tunnel process; starting a fresh one" }
-    else { Write-Log "tunnel unavailable; restarting localhost.run" }
+    elseif (-not $proc) { Write-Log "no tunnelmole tunnel process; starting a fresh one" }
+    else { Write-Log "tunnel unavailable; restarting tunnelmole" }
     $started = Start-Tunnel
     if (-not $started) {
       $state.failCount = [int]$state.failCount + 1

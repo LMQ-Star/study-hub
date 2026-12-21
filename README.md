@@ -29,12 +29,12 @@
 
 ## 问 AI 免费入口与保活
 
-- **稳定入口**：由 `tools/ai-bridge.ps1` 管理的免费 HTTPS 隧道（localhost.run，`https://<随机>.app.lhr.life`），不再使用 10 分钟就会过期的 Serveo 匿名隧道。免费域名在断线或轮换后会变化，脚本会把最新地址发布到公开 Gist `aacfa442254b722d06b78f4ff05e5d86` 的 `ai-endpoint.json`（只包含 endpoint/model/provider/updatedAt，不含任何密钥）。
+- **稳定入口**：由 `tools/ai-bridge.ps1` 管理的免费 HTTPS 隧道（tunnelmole，`https://<随机>.tunnelmole.net`），实测比 localhost.run 更快（健康检查约 0.7 秒、单次问答约 2.5 秒），不再使用 10 分钟就会过期的 Serveo 匿名隧道或被限速的 localhost.run。免费域名在进程重启后会变化，脚本会把最新地址发布到公开 Gist `aacfa442254b722d06b78f4ff05e5d86` 的 `ai-endpoint.json`（只包含 endpoint/model/provider/updatedAt，不含任何密钥）。
 - **网页如何发现新入口**：`app.js` 的 `resolveAITarget()` 在免费默认模式下优先请求 `https://api.github.com/gists/aacfa442254b722d06b78f4ff05e5d86`（GitHub API 无 CDN 缓存），失败时回退到 raw 地址；请求失败会刷新发现并重试一次，仍失败且在本机时回退 `http://127.0.0.1:8899/v1/chat/completions`。电脑端每次问 AI 前还会用 0.7 秒超时探测本机 `/health`，本机可用就直接走本机，不必经过可能被免费隧道限速的公网链路。
 - **运行依赖**：
   - 本机小喜鹊（Magpie），监听 `127.0.0.1:3425`；
   - ai-hub 反代：`E:\deepseek-harness\default-workspace\ai-hub`，`config.json` 中 `magpie` 启用、`cors_origins` 含 `https://lmq-star.github.io`，`hub/relay.py` 保留 CORS/OPTIONS 处理并监听 `127.0.0.1:8899`；公网入口只允许来自 `https://lmq-star.github.io` 的 Origin 调用 `/v1/*`，禁止公网访问 `/admin*` 和面板，并对公网请求做每分钟 40 次限流，避免入口被滥用消耗百炼额度；
-  - Windows OpenSSH `ssh.exe`、PowerShell 7（`C:\AIPowerShell7\pwsh.exe`）、GitHub CLI `gh`（已登录 LMQ-Star，具备 gist 权限）；
+  - Node.js 与本地 tunnelmole CLI（安装在 `%LOCALAPPDATA%\StudyHubTools\tunnelmole`）、PowerShell 7（`C:\AIPowerShell7\pwsh.exe`）、GitHub CLI `gh`（已登录 LMQ-Star，具备 gist 权限）；
   - 仓库不保存任何 API Key、令牌或私钥。
 - **电脑重启 / 断线后的行为**：Windows 计划任务 `StudyHub AI Bridge` 在用户登录后约 20 秒运行一次，并每 2 分钟做一次轻量自检（只检查本地端口、Magpie 上游、`8899/health` 与公网 `/health`，正常时几秒内退出）。发现 Magpie / ai-hub / 隧道进程退出或公网不可达时会自动拉起并重启隧道，把新入口写回 Gist；网页下一次点“问 AI”会自动使用新入口。旧的 `MagpieKeepalive` 保持禁用，不会恢复。
 - **仍需你手动做的事**：
@@ -81,7 +81,7 @@ study-hub/
 │     └─ data.raw.js      原始解剖数据（仅留作转换来源，不被页面加载）
 ├─ sources/               公开资料与检索报告
 ├─ tools/
-│  ├─ ai-bridge.ps1       问 AI 保活：Magpie + ai-hub + localhost.run 隧道 + 发布 Gist
+│  ├─ ai-bridge.ps1       问 AI 保活：Magpie + ai-hub + tunnelmole 隧道 + 发布 Gist
 │  ├─ smoke.js            两科真实题库的 WebKit 冒烟
 │  ├─ test-migration.js   旧进度迁移测试
 │  └─ convert_anatomy.py  原解剖数据转换脚本
