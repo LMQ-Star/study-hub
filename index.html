@@ -60,12 +60,27 @@
     </div>
   </div>
 
+  <div id="figSheet" class="fig-backdrop" hidden>
+    <div class="fig-viewer" role="dialog" aria-modal="true" aria-labelledby="figViewerTitle">
+      <div class="fig-viewer-top">
+        <b id="figViewerTitle">教材图解</b>
+        <button id="figClose" class="fig-close" type="button" aria-label="关闭大图">×</button>
+      </div>
+      <div id="figViewerImgwrap" class="fig-viewer-imgwrap"><img id="figViewerImg" alt=""></div>
+      <div class="fig-viewer-foot">
+        <span id="figViewerSrc"></span>
+        <button id="figZoom" class="fig-zoom" type="button" aria-label="放大图片">放大</button>
+      </div>
+    </div>
+  </div>
+
   <input id="fileBackup" type="file" accept="application/json,.json" hidden>
   <input id="filePack" type="file" accept="application/json,.json" hidden>
   <div id="toast" role="status" aria-live="polite"></div>
 
   <script src="subjects/history/config.js"></script>
   <script src="subjects/anatomy/config.js"></script>
+  <script src="subjects/anatomy/glossary.js"></script>
   <script src="subjects/registry.js"></script>
   <script src="app.js"></script>
 </body>

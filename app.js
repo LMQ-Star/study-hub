@@ -44,6 +44,11 @@
   let TERM_REGEX = null;
   let VIRTUAL_TERMS = new Map();
   let HOT_TERMS = new Set();
+  let ANAT_GLOSS_MAP = new Map();
+  let ANAT_GLOSS_REGEX = null;
+  let FIG_KEY_REGEX = null;
+  let FIG_KEY_FILES = new Map();
+  let QUIZ_ANIM = "";
   let SESSION = null;
   let MSESSION = null;
   let toastTimer = 0;
@@ -450,6 +455,43 @@
       DATA.terms.flatMap(function (t) { return t.aliases; })
     ))).filter(function (n) { return n.length >= 2; }).sort(function (a, b) { return b.length - a.length; });
     TERM_REGEX = names.length ? new RegExp(names.map(escapeRegExp).join("|"), "g") : null;
+    ANAT_GLOSS_MAP = new Map();
+    ANAT_GLOSS_REGEX = null;
+    FIG_KEY_REGEX = null;
+    FIG_KEY_FILES = new Map();
+    const isAnat = ACTIVE_SUBJECT && ACTIVE_SUBJECT.id === "anatomy";
+    if (isAnat) {
+      const glossary = window.__ANAT_GLOSSARY__ || {};
+      const figKeys = new Map();
+      arr(AI_FIGURES.anatomy).forEach(function (fig) {
+        arr(fig.keys).forEach(function (k) {
+          if (!k || k.length < 2) return;
+          if (!figKeys.has(k)) figKeys.set(k, []);
+          if (figKeys.get(k).indexOf(fig.file) < 0) figKeys.get(k).push(fig.file);
+        });
+      });
+      Object.keys(glossary).forEach(function (k) {
+        if (!k || k.length < 2) return;
+        const lower = k.toLowerCase();
+        if (TERM_BY_NAME.has(lower)) return;
+        ANAT_GLOSS_MAP.set(lower, { key: k, d: str(glossary[k].d), at: str(glossary[k].at), fig: false });
+      });
+      figKeys.forEach(function (files, k) {
+        const lower = k.toLowerCase();
+        if (TERM_BY_NAME.has(lower)) return;
+        // 太泛的词不当作可点名词，避免满屏都是蓝字
+        if (/^(前面观|后面观|侧面观|上面观|下面观|前面|后面|上面|下面|内面|外面|内部构造|冠状切面|连结|肌肉|骨骼)$/.test(k)) return;
+        FIG_KEY_FILES.set(k, files);
+        if (!ANAT_GLOSS_MAP.has(lower)) {
+          ANAT_GLOSS_MAP.set(lower, { key: k, d: "", at: "", fig: true });
+        } else {
+          ANAT_GLOSS_MAP.get(lower).fig = true;
+        }
+      });
+      const gNames = Array.from(ANAT_GLOSS_MAP.values()).map(function (x) { return x.key; })
+        .sort(function (a, b) { return b.length - a.length; });
+      ANAT_GLOSS_REGEX = gNames.length ? new RegExp(gNames.map(escapeRegExp).join("|"), "g") : null;
+    }
     VIRTUAL_TERMS = new Map();
     const hot = {};
     DATA.items.filter(function (q) { return q.origin === "资料原题"; }).forEach(function (q) {
@@ -927,10 +969,11 @@
       }
     }
     if (options.terms !== false && TERM_REGEX) pushMatches(TERM_REGEX, "term");
+    if (options.terms !== false && ANAT_GLOSS_REGEX) pushMatches(ANAT_GLOSS_REGEX, "gloss");
     pushMatches(/(?:18|19|20)\d{2}年(?:\d{1,2}月)?|\d{1,2}月\d{1,2}日/g, "num");
     pushMatches(/标志着|根本原因|最主要|第一次|第一个|开端|转折点|性质是|历史意义|正式形成/g, "concl");
     pushMatches(/不正确|错误|不属于|除外|不包括|不是|无关|失败|没有/g, "warn");
-    const prio = { term: 1, num: 2, concl: 3, warn: 4 };
+    const prio = { term: 1, num: 2, concl: 3, warn: 4, gloss: 5 };
     marks.sort(function (a, b) { return a.start - b.start || (b.end - b.start) - (a.end - a.start) || prio[a.type] - prio[b.type]; });
     let pos = 0, html = "";
     marks.forEach(function (m) {
@@ -940,6 +983,13 @@
         const real = TERM_BY_NAME.get(m.text.toLowerCase());
         if (real) {
           html += '<span role="button" tabindex="0" class="hl-term" data-action="term" data-term="' + escAttr(real.id) + '">' + esc(m.text) + '</span>';
+        } else {
+          html += esc(m.text);
+        }
+      } else if (m.type === "gloss") {
+        const g = ANAT_GLOSS_MAP.get(m.text.toLowerCase());
+        if (g) {
+          html += '<span role="button" tabindex="0" class="hl-term hl-gloss" data-action="gloss" data-gloss="' + escAttr(g.key) + '">' + esc(m.text) + '</span>';
         } else {
           html += esc(m.text);
         }
@@ -959,6 +1009,77 @@
         return '<button type="button" class="term-chip ' + (x.fallback ? "fallback" : "") + '" data-action="term" data-term="' + escAttr(x.term.id) + '">' + esc(x.term.name) + '</button>';
       }).join("") + '</div>';
   }
+  function activeFigures() {
+    const sid = ACTIVE_SUBJECT && ACTIVE_SUBJECT.id;
+    return arr((sid && AI_FIGURES[sid]) || AI_FIGURES.anatomy || []);
+  }
+  function figureByFile(file) {
+    const list = activeFigures();
+    for (let i = 0; i < list.length; i++) if (list[i].file === file) return list[i];
+    for (const sid in AI_FIGURES) {
+      const hit = arr(AI_FIGURES[sid]).find(function (f) { return f.file === file; });
+      if (hit) return hit;
+    }
+    return null;
+  }
+  function figuresForTerm(t) {
+    if (!t || !ACTIVE_SUBJECT || ACTIVE_SUBJECT.id !== "anatomy") return [];
+    const names = [t.name].concat(arr(t.aliases)).filter(Boolean).map(function (x) { return String(x).toLowerCase(); });
+    const out = [];
+    activeFigures().forEach(function (fig) {
+      const keys = arr(fig.keys).map(function (k) { return String(k).toLowerCase(); });
+      const title = str(fig.title).toLowerCase();
+      const hit = names.some(function (n) { return n.length >= 2 && (keys.indexOf(n) >= 0 || title.indexOf(n) >= 0); });
+      if (hit) out.push({ fig: fig, exact: names.some(function (n) { return keys.indexOf(n) >= 0; }) });
+    });
+    out.sort(function (a, b) { return (b.exact ? 1 : 0) - (a.exact ? 1 : 0); });
+    return out.slice(0, 2).map(function (x) { return x.fig; });
+  }
+  function glossFigures(name) {
+    const files = FIG_KEY_FILES.get(name) || [];
+    let figs = files.map(figureByFile).filter(Boolean);
+    if (!figs.length) {
+      const lower = String(name).toLowerCase();
+      figs = activeFigures().filter(function (f) {
+        return arr(f.keys).some(function (k) { return String(k).toLowerCase() === lower; }) || str(f.title).indexOf(name) >= 0;
+      });
+    }
+    return figs.slice(0, 2);
+  }
+  function renderGlossCard(name, opts) {
+    const o = opts || {};
+    const figs = arr(o.figs);
+    const d = str(o.d) || (figs.length ? "它与下方《系统解剖学》第9版原图直接对应，点开大图可对照位置和形态。" : "");
+    const at = str(o.at);
+    let h = "";
+    if (d) h += '<div class="gloss-block"><div class="gloss-label">是什么意思</div><div class="gloss-text">' + annotate(d, { terms: false }) + '</div></div>';
+    if (at) h += '<div class="gloss-block"><div class="gloss-label">位于哪里</div><div class="gloss-text">' + annotate(at, { terms: false }) + '</div></div>';
+    if (figs.length) {
+      h += '<div class="gloss-block"><div class="gloss-label">教材原图</div><div class="gloss-figs">' + figs.map(function (fig) {
+        return '<button class="gloss-fig" type="button" data-action="fig" data-file="' + escAttr(fig.file) + '">' +
+          '<span class="gloss-fig-img"><img src="' + esc(AI_FIGURE_BASE + fig.file) + '" alt="' + esc(fig.title) + '" loading="lazy" decoding="async"></span>' +
+          '<span class="gloss-fig-meta"><b>' + esc(fig.title) + '</b><small>' + esc(fig.source.replace(/^《系统解剖学》第9版\s*·\s*/, "")) + '</small></span></button>';
+      }).join("") + '</div></div>';
+    }
+    const related = [];
+    figs.forEach(function (fig) {
+      arr(fig.keys).forEach(function (k) {
+        const g = ANAT_GLOSS_MAP.get(String(k).toLowerCase());
+        if (g && g.key !== name && related.indexOf(g.key) < 0 && related.length < 8) related.push(g.key);
+      });
+    });
+    if (related.length) {
+      h += '<div class="gloss-block"><div class="gloss-label">一起记</div><div class="gloss-related">' +
+        related.map(function (k) { return '<button type="button" class="term-chip" data-action="gloss" data-gloss="' + escAttr(k) + '">' + esc(k) + '</button>'; }).join("") + '</div></div>';
+    }
+    return h;
+  }
+  function showSheet(id) {
+    const sheet = document.getElementById(id);
+    if (!sheet) return;
+    sheet.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
   function openTerm(id) {
     let t = TERM_BY_ID.get(id) || VIRTUAL_TERMS.get(id);
     if (!t) {
@@ -970,17 +1091,76 @@
     const meta = document.getElementById("termSheetMeta");
     meta.innerHTML = "";
     meta.hidden = true;
-    document.getElementById("termSheetBody").innerHTML = annotate(t.definition || "（暂无释义）", { terms: false });
+    const body = document.getElementById("termSheetBody");
     const src = document.getElementById("termSheetSrc");
-    src.textContent = "";
-    src.hidden = true;
-    sheet.hidden = false;
-    document.body.style.overflow = "hidden";
+    if (ACTIVE_SUBJECT && ACTIVE_SUBJECT.id === "anatomy") {
+      const g = (window.__ANAT_GLOSSARY__ || {})[t.name] || {};
+      const figs = figuresForTerm(t);
+      body.innerHTML = renderGlossCard(t.name, { d: g.d || t.definition || "", at: g.at || "", figs: figs });
+      src.textContent = [t.chapter ? "所属章节：" + t.chapter : "", t.source || ""].filter(Boolean).join(" · ");
+      src.hidden = !src.textContent;
+    } else {
+      body.innerHTML = annotate(t.definition || "（暂无释义）", { terms: false });
+      src.textContent = "";
+      src.hidden = true;
+    }
+    showSheet("termSheet");
+  }
+  function openGloss(key) {
+    if (!key) return;
+    const lower = String(key).toLowerCase();
+    const g = ANAT_GLOSS_MAP.get(lower) || { key: key, d: "", at: "", fig: false };
+    const formal = TERM_BY_NAME.get(lower);
+    const figs = glossFigures(g.key);
+    const sheet = document.getElementById("termSheet");
+    if (!sheet) return;
+    document.getElementById("termSheetTitle").textContent = formal ? formal.name : g.key;
+    const meta = document.getElementById("termSheetMeta");
+    meta.innerHTML = "";
+    meta.hidden = true;
+    document.getElementById("termSheetBody").innerHTML = renderGlossCard(formal ? formal.name : g.key, {
+      d: g.d || (formal && formal.definition) || "", at: g.at || "", figs: figs,
+      chapter: formal && formal.chapter
+    });
+    const src = document.getElementById("termSheetSrc");
+    src.textContent = ["《系统解剖学》第9版", formal && formal.chapter ? formal.chapter : ""].filter(Boolean).join(" · ");
+    src.hidden = false;
+    showSheet("termSheet");
   }
   function closeTerm() {
     const sheet = document.getElementById("termSheet");
     if (sheet) sheet.hidden = true;
     document.body.style.overflow = "";
+  }
+  function openFigure(file) {
+    const fig = figureByFile(file);
+    const sheet = document.getElementById("figSheet");
+    if (!fig || !sheet) return;
+    const title = document.getElementById("figViewerTitle");
+    const img = document.getElementById("figViewerImg");
+    const src = document.getElementById("figViewerSrc");
+    const wrap = document.getElementById("figViewerImgwrap");
+    if (title) title.textContent = fig.title;
+    if (img) { img.src = AI_FIGURE_BASE + fig.file; img.alt = fig.title; }
+    if (src) src.textContent = fig.source;
+    if (wrap) wrap.classList.remove("zoomed");
+    const zoom = document.getElementById("figZoom");
+    if (zoom) zoom.textContent = "放大";
+    sheet.hidden = false;
+    document.body.style.overflow = "hidden";
+  }
+  function closeFigure() {
+    const sheet = document.getElementById("figSheet");
+    if (sheet) sheet.hidden = true;
+    const term = document.getElementById("termSheet");
+    if (!term || term.hidden) document.body.style.overflow = "";
+  }
+  function toggleFigureZoom() {
+    const wrap = document.getElementById("figViewerImgwrap");
+    const btn = document.getElementById("figZoom");
+    if (!wrap) return;
+    const on = wrap.classList.toggle("zoomed");
+    if (btn) btn.textContent = on ? "适应屏幕" : "放大";
   }
 
   /* ---------------- 答题判分 ---------------- */
@@ -1325,6 +1505,7 @@
       default: html = renderHome();
     }
     main.innerHTML = html;
+    QUIZ_ANIM = "";
     renderTabbar(route);
     markViewAndMaybeScroll(viewKey(info, sub));
   }
@@ -1492,11 +1673,11 @@
       groups.forEach(function (g) {
         h += '<div class="section-head gallery-section-head"><h2>' + esc(g.name) + '</h2><span class="gallery-count">' + g.items.length + ' 张</span></div>';
         h += '<div class="gallery-grid">';
-        g.items.forEach(function (fig) {
+        g.items.forEach(function (fig, idx) {
           const tags = arr(fig.keys).slice(0, 6).map(function (k) { return '<span class="gallery-tag">' + esc(k) + '</span>'; }).join("");
           const misTag = usedFigs[fig.file] ? '' : '<span class="gallery-missing">题目中没有</span>';
-          h += '<figure class="gallery-item">' +
-            '<div class="gallery-imgwrap"><img src="' + esc(AI_FIGURE_BASE + fig.file) + '" alt="' + esc(fig.title) + '" loading="lazy" decoding="async"></div>' +
+          h += '<figure class="gallery-item" role="button" tabindex="0" data-action="fig" data-file="' + escAttr(fig.file) + '" aria-label="点开看大图：' + escAttr(fig.title) + '">' +
+            '<div class="gallery-imgwrap"><img src="' + esc(AI_FIGURE_BASE + fig.file) + '" alt="' + esc(fig.title) + '"' + (idx < 4 ? ' loading="eager"' : ' loading="lazy"') + ' decoding="async"></div>' +
             '<figcaption><div class="gallery-title-row"><b>' + esc(fig.title) + '</b>' + misTag + '</div>' +
             '<span class="gallery-source">' + esc(fig.source) + '</span>' +
             '<div class="gallery-tags">' + tags + '</div></figcaption></figure>';
@@ -1737,17 +1918,19 @@
     }
   }
   function quizStatusHTML(total) {
-    return '<span class="timer quiz-status"><button class="quiz-status-btn" type="button" data-action="quiz-nav" aria-label="查看本组全部题目" title="查看全部题目">' + (SESSION.index + 1) + ' / ' + total +
-      '</button><span class="clock" id="sessionClock">' + fmtClock(sessionSeconds()) + '</span></span>';
+    return '<span class="timer quiz-status"><span class="clock" id="sessionClock">' + fmtClock(sessionSeconds()) + '</span></span>';
+  }
+  function quizAnimClass() {
+    return QUIZ_ANIM === "next" ? "q-slide-next" : (QUIZ_ANIM === "prev" ? "q-slide-prev" : "");
   }
   function quizPagerHTML(total) {
     const idx = SESSION.index;
     const atStart = idx <= 0;
     const atEnd = idx >= total - 1;
     return '<div class="quiz-pager" role="navigation" aria-label="题目切换">' +
-      '<button class="qp-btn" type="button" data-action="prev-q"' + (atStart ? ' disabled' : '') + '>‹ 上一题</button>' +
-      '<button class="qp-mid" type="button" data-action="quiz-nav" aria-label="查看本组全部题目"><b>题卡 ' + (idx + 1) + ' / ' + total + '</b><small>点开看全部 ' + total + ' 题</small></button>' +
-      '<button class="qp-btn" type="button" data-action="next-q"' + (atEnd ? ' disabled' : '') + '>下一题 ›</button>' +
+      '<button class="qp-btn" type="button" data-action="prev-q" aria-label="上一题"' + (atStart ? ' disabled' : '') + '>‹</button>' +
+      '<button class="qp-mid" type="button" data-action="quiz-nav" aria-label="查看全部 ' + total + ' 题"><b>' + (idx + 1) + ' / ' + total + '</b><span>全部题目</span></button>' +
+      '<button class="qp-btn" type="button" data-action="next-q" aria-label="下一题"' + (atEnd ? ' disabled' : '') + '>›</button>' +
       '</div>';
   }
   function sessionTick() {
@@ -1763,17 +1946,22 @@
     if (!q) { finishSession(); return renderReadResult(); }
     const why = usefulExplanation(q);
     const total = SESSION.ids.length;
-    const hot = hotTermsFor(q);
-    const keyText = str(q.topic || q.chapter || "");
-    const prevQ = SESSION.index > 0 ? ITEM_BY_ID.get(SESSION.ids[SESSION.index - 1]) : null;
-    const showType = !prevQ || prevQ.type !== q.type;
-    const focusText = hot.slice(0, 3).map(function (x) { return x.term.name; }).join("、") || keyText;
+    const objective = ["single", "multi", "judge"].indexOf(q.type) >= 0;
+    let main = "", detail = "";
+    if (q.type === "single" || q.type === "multi") {
+      const letters = answerLetters(q);
+      if (letters.length) {
+        main = letters.join("");
+        detail = letters.map(function (l) { const opt = q.options[l.charCodeAt(0) - 65]; return opt ? opt : ""; }).filter(Boolean).join(" / ");
+      } else main = str(q.ans);
+    } else if (q.type === "judge") main = judgeAnswer(q) ? "正确" : "错误";
+    else if (q.type === "fill") main = fillAccepted(q).join(" / ");
+    else main = str(q.ans) || "（参考答案待补充）";
     let h = '<div class="quiz-wrap read-wrap clean-quiz">';
     h += '<div class="quiz-top"><button class="back" type="button" data-action="exit-quiz" aria-label="退出本次练习">‹</button><div class="meta"><b>看题背答案</b></div>' + quizStatusHTML(total) + '</div>';
     h += '<div class="quiz-progress"><i style="width:' + pct(SESSION.index, total) + '%"></i></div>';
     h += quizPagerHTML(total);
-    h += '<div class="q-card read-card">';
-    if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
+    h += '<div class="q-card read-card ' + quizAnimClass() + '">';
     if (q.material) h += '<div class="read-material">' + esc(q.material).replace(/\n/g, "<br>") + '</div>';
     h += '<div class="read-stem serif">' + esc(q.stem).replace(/\n/g, "<br>") + '</div>';
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
@@ -1788,22 +1976,18 @@
       });
       h += '</div>';
     }
-    let main, detail = "";
-    if (q.type === "single" || q.type === "multi") {
-      const letters = answerLetters(q);
-      if (letters.length) {
-        main = letters.join("");
-        detail = letters.map(function (l) { const opt = q.options[l.charCodeAt(0) - 65]; return opt ? opt : ""; }).filter(Boolean).join(' / ');
-      } else main = str(q.ans);
-    } else if (q.type === "judge") main = judgeAnswer(q) ? "正确" : "错误";
-    else if (q.type === "fill") main = fillAccepted(q).join(" / ");
-    else main = str(q.ans) || "（参考答案待补充）";
-    h += '<div class="read-answer"><div class="ra-label">' + (isObjective(q.type) ? "正确答案" : "参考答案") + '</div><div class="ra-text ' + (str(main).length > 28 ? "long" : "") + '">' + esc(main) + '</div>' + (detail ? '<div class="ra-detail">' + esc(detail) + '</div>' : '') + '</div>';
-    if (focusText) h += '<div class="read-key"><span class="rk-label">重点</span><span class="read-key-text">' + esc(focusText) + '</span></div>';
-    if (why) h += '<div class="read-why"><b>解析</b>' + annotate(why) + '</div>';
-    h += '<div class="read-ai">' + aiButton(q, "问 AI：这题怎么理解") + '</div>';
-    h += '<div class="read-actions"><button class="btn bad" type="button" data-action="read-again">再记一次</button><button class="btn primary" type="button" data-action="read-know">记住了</button></div>';
+    if (!objective) {
+      h += '<div class="ans-compact"><span>参考答案</span><b>' + esc(main) + '</b>' + (detail ? '<em>' + esc(detail) + '</em>' : '') + '</div>';
+    }
+    h += '<div class="explain-card">';
+    h += '<div class="explain-head"><b>解析</b>' + (objective && main ? '<span class="explain-ans">答案 ' + esc(main) + '</span>' : '') + '</div>';
+    if (objective && detail) h += '<div class="explain-ans-detail">' + esc(detail) + '</div>';
+    if (why) h += '<div class="read-why">' + annotate(why) + '</div>';
+    if (why) h += '<div class="explain-tip">点蓝色名词，看释义和教材位置</div>';
+    h += '<div class="explain-ai">' + aiButton(q, "问 AI：这题怎么理解") + '</div>';
+    h += '</div>';
     h += renderAIFigures(q);
+    h += '<div class="read-actions"><button class="btn bad" type="button" data-action="read-again">再记一次</button><button class="btn primary" type="button" data-action="read-know">记住了</button></div>';
     h += '</div>';
     h += '</div>';
     return h;
@@ -1838,16 +2022,13 @@
     const total = SESSION.ids.length;
     const isLast = SESSION.index >= total - 1;
     const modeText = SESSION.mode === "round" ? "第 " + SESSION.round + " 轮" : SESSION.title;
-    const prevQ = SESSION.index > 0 ? ITEM_BY_ID.get(SESSION.ids[SESSION.index - 1]) : null;
-    const showType = !prevQ || prevQ.type !== q.type;
     const marked = answered || SESSION.revealed;
     let h = '<div class="quiz-wrap clean-quiz">';
     h += '<div class="quiz-top"><button class="back" type="button" data-action="exit-quiz" aria-label="退出本次练习">‹</button><div class="meta"><b>' + esc(modeText) + '</b></div>' + quizStatusHTML(total) + '</div>';
     h += '<div class="quiz-progress"><i style="width:' + pct(SESSION.index + (marked ? 1 : 0), total) + '%"></i></div>';
     h += quizPagerHTML(total);
-    h += '<div class="q-card">';
-    if (showType) h += '<div class="q-meta">' + typeBadge(q.type) + '</div>';
-    if (q.material) h += '<div class="card2" style="margin-bottom:10px;font-size:14px;line-height:1.8">' + ((q.noAnnotate || !marked) ? esc(q.material).replace(/\n/g, "<br>") : annotate(q.material)) + '</div>';
+    h += '<div class="q-card quiz-card ' + quizAnimClass() + '">';
+    if (q.material) h += '<div class="q-material">' + ((q.noAnnotate || !marked) ? esc(q.material).replace(/\n/g, "<br>") : annotate(q.material)) + '</div>';
     h += '<div class="q-stem serif">' + ((q.noAnnotate || !marked) ? esc(q.stem).replace(/\n/g, "<br>") : annotate(q.stem)) + '</div>';
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
       h += '<div class="options">';
@@ -1870,28 +2051,32 @@
       h += '<div class="flash-area"><input class="flash-input" id="fillInput" type="text" placeholder="在这里填写答案" value="' + escAttr(value) + '" ' + (answered ? "disabled" : "") + ' autocomplete="off"></div>';
     }
     if (answered && q.type === "fill") {
-      h += '<div class="card2" style="margin-top:10px;font-size:13px">你的答案：' + esc(a.value || "（空）") + '</div>';
-    }
-    if (SESSION.mode === "round" && !answered && !SESSION.revealed) {
-      h += '<div class="quiz-actions"><button class="btn ghost" type="button" data-action="skip">跳过</button><button class="btn primary" type="button" data-action="submit" ' + (q.type === "fill" ? "" : "") + '>提交答案</button></div>';
-    } else if (!answered && !SESSION.revealed) {
-      h += '<div class="quiz-actions"><button class="btn ghost" type="button" data-action="exit-quiz">退出</button><button class="btn primary" type="button" data-action="submit">' + (q.type === "fill" ? "提交答案" : (isObjective(q.type) ? "提交答案" : "查看参考答案")) + '</button></div>';
-    } else if (!answered && SESSION.revealed) {
-      h += '<div class="self-row"><button class="btn bad" type="button" data-action="self" data-ok="0">还要再看</button><button class="btn primary" type="button" data-action="self" data-ok="1">已经掌握</button></div>';
-    } else {
-      h += '<div class="quiz-actions"><button class="btn primary" type="button" data-action="next">' + (isLast ? (SESSION.mode === "round" ? "完成本轮" : "查看结果") : "下一题") + '</button></div>';
+      h += '<div class="fill-yours">你的答案：' + esc(a.value || "（空）") + '</div>';
     }
     if (revealed) {
-      h += '<div class="feedback ' + (answered ? (a.ok ? "good" : "bad") : "") + '">';
-      h += '<div class="fb-title">' + (answered ? (a.ok ? "答对了" : "答错了") : "参考答案") + '</div>';
-      h += '<div class="fb-line"><b>答案：</b>' + esc(correctAnswerText(q)) + '</div>';
-      if (why) h += '<div class="fb-explain"><b>解析：</b>' + annotate(why) + '</div>';
-      if (q.points && q.points.length) h += '<div class="fb-explain"><b>给分点：</b><ul class="points">' + q.points.map(function (p) { return '<li>' + annotate(p) + '</li>'; }).join("") + '</ul></div>';
-      h += keywordHTML(q);
-      h += '<div class="fb-ai">' + aiButton(q, (answered && a && a.ok === false) ? "问 AI：我为什么选错" : "问 AI：为什么选这个") + '</div>';
+      h += '<div class="feedback feedback-v2 ' + (answered ? (a.ok ? "good" : "bad") : "") + '">';
+      h += '<div class="fb-head"><b class="fb-title">' + (answered ? (a.ok ? "✓ 答对了" : "✗ 答错了") : "参考答案") + '</b>' +
+        '<span class="fb-ansline">' + (answered && !a.ok ? "正确答案 " : "答案 ") + esc(correctAnswerText(q)) + '</span></div>';
+      if (why) {
+        h += '<div class="fb-explain"><div class="fb-label">解析</div><div class="fb-text">' + annotate(why) + '</div></div>';
+        h += '<div class="explain-tip">点蓝色名词，看释义和教材位置</div>';
+      }
+      if (q.points && q.points.length) {
+        h += '<div class="fb-explain fb-points"><div class="fb-label">给分点</div><ul class="points">' + q.points.map(function (p) { return '<li>' + annotate(p) + '</li>'; }).join("") + '</ul></div>';
+      }
+      h += '<div class="explain-ai">' + aiButton(q, (answered && a && a.ok === false) ? "问 AI：我为什么选错" : "问 AI：为什么选这个") + '</div>';
       h += '</div>';
     }
     h += renderAIFigures(q);
+    if (SESSION.mode === "round" && !answered && !SESSION.revealed) {
+      h += '<div class="quiz-actions"><button class="btn ghost" type="button" data-action="skip">跳过</button><button class="btn primary" type="button" data-action="submit">提交答案</button></div>';
+    } else if (!answered && !SESSION.revealed) {
+      h += '<div class="quiz-actions single"><button class="btn primary" type="button" data-action="submit">' + (q.type === "fill" ? "提交答案" : (isObjective(q.type) ? "提交答案" : "查看参考答案")) + '</button></div>';
+    } else if (!answered && SESSION.revealed) {
+      h += '<div class="self-row"><button class="btn bad" type="button" data-action="self" data-ok="0">还要再看</button><button class="btn primary" type="button" data-action="self" data-ok="1">已经掌握</button></div>';
+    } else {
+      h += '<div class="quiz-actions single"><button class="btn primary" type="button" data-action="next">' + (isLast ? (SESSION.mode === "round" ? "完成本轮" : "查看结果") : "下一题") + '</button></div>';
+    }
     h += '</div>';
     h += '</div>';
     return h;
@@ -1982,6 +2167,7 @@
     if (target < 0) { toast("已经是第一题"); return; }
     if (target >= SESSION.ids.length) { toast("已经是最后一题"); return; }
     closeQuizNav();
+    QUIZ_ANIM = Number(delta || 0) > 0 ? "next" : "prev";
     moveToQuestion(target);
     render();
   }
@@ -1990,6 +2176,7 @@
     const target = clamp(Number(index) || 0, 0, SESSION.ids.length - 1);
     closeQuizNav();
     if (target === SESSION.index) return;
+    QUIZ_ANIM = target > SESSION.index ? "next" : "prev";
     moveToQuestion(target);
     render();
   }
@@ -2057,6 +2244,7 @@
       render();
       return;
     }
+    QUIZ_ANIM = "next";
     moveToQuestion(SESSION.index + 1);
     render();
   }
@@ -2979,10 +3167,10 @@
     if (!figs.length) return "";
     return figs.map(function (fig) {
       const src = AI_FIGURE_BASE + fig.file;
-      return '<figure class="ai-figure">' +
-        '<div class="ai-figure-head"><span>📖 教材图解</span><b>' + esc(fig.title) + '</b></div>' +
-        '<div class="ai-figure-imgwrap"><img src="' + esc(src) + '" alt="' + esc(fig.title) + '" loading="eager" decoding="async"></div>' +
-        '<figcaption><span class="ai-figure-cap">' + esc(fig.source) + '</span><span class="ai-figure-note">' + esc(AI_FIGURE_NOTE) + '</span></figcaption>' +
+      return '<figure class="ai-figure" role="button" tabindex="0" data-action="fig" data-file="' + escAttr(fig.file) + '" aria-label="点开看大图：' + escAttr(fig.title) + '">' +
+        '<div class="ai-figure-head"><span>教材图解</span><b>' + esc(fig.title) + '</b><i class="ai-figure-open" aria-hidden="true">⤢</i></div>' +
+        '<div class="ai-figure-imgwrap"><img src="' + esc(src) + '" alt="' + esc(fig.title) + '" loading="eager" decoding="async" onerror="this.parentNode.classList.add(\'img-fail\')"></div>' +
+        '<figcaption><span class="ai-figure-cap">' + esc(fig.source) + '</span></figcaption>' +
         '</figure>';
     }).join("");
   }
@@ -3459,10 +3647,13 @@
   function handleClick(e) {
     const termEl = e.target.closest('[data-action="term"]');
     if (termEl) { e.preventDefault(); openTerm(termEl.getAttribute("data-term")); return; }
+    const glossEl = e.target.closest('[data-action="gloss"]');
+    if (glossEl) { e.preventDefault(); openGloss(glossEl.getAttribute("data-gloss")); return; }
     const actEl = e.target.closest("[data-action]");
     if (!actEl) return;
     const action = actEl.getAttribute("data-action");
     switch (action) {
+      case "fig": openFigure(actEl.getAttribute("data-file")); break;
       case "nav": go(actEl.getAttribute("data-path") || "home"); break;
       case "subjects": go("subjects"); break;
       case "open-subject": {
@@ -3589,12 +3780,22 @@
   }
   function handleKeydown(e) {
     if (e.key === "Escape") {
+      const fig = document.getElementById("figSheet");
+      if (fig && !fig.hidden) { closeFigure(); return; }
       const ai = document.getElementById("aiSheet");
       if (ai && !ai.hidden) { closeAISheet(); return; }
       const qn = document.getElementById("quizNavSheet");
       if (qn && !qn.hidden) { closeQuizNav(); return; }
       closeTerm();
       return;
+    }
+    if (e.key === "Enter" || e.key === " ") {
+      const t = e.target;
+      if (t && t.matches && t.matches('.hl-term, .ai-figure, .gallery-item')) {
+        e.preventDefault();
+        t.click();
+        return;
+      }
     }
     if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
     const t = e.target;
@@ -3655,6 +3856,14 @@
     if (aiSheet) aiSheet.addEventListener("click", function (e) { if (e.target === aiSheet) closeAISheet(); });
     const aiClose = document.getElementById("aiSheetClose");
     if (aiClose) aiClose.addEventListener("click", closeAISheet);
+    const figSheet = document.getElementById("figSheet");
+    if (figSheet) figSheet.addEventListener("click", function (e) { if (e.target === figSheet) closeFigure(); });
+    const figClose = document.getElementById("figClose");
+    if (figClose) figClose.addEventListener("click", closeFigure);
+    const figZoom = document.getElementById("figZoom");
+    if (figZoom) figZoom.addEventListener("click", toggleFigureZoom);
+    const figImg = document.getElementById("figViewerImg");
+    if (figImg) figImg.addEventListener("click", toggleFigureZoom);
     const fb = document.getElementById("fileBackup");
     if (fb) fb.addEventListener("change", function () { if (fb.files && fb.files[0]) importBackupFile(fb.files[0]); });
     const fp = document.getElementById("filePack");

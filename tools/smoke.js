@@ -304,7 +304,12 @@ const server = http.createServer((req, res) => {
   await page.click('[data-action="submit"]');
   await page.waitForSelector(".q-card .ai-figure", { timeout: 8000 });
   assert(await page.locator(".q-card .ai-figure").count() >= 1, "anatomy question shows textbook figure");
-  assert(await page.evaluate(() => { const c = document.querySelector(".q-card"); return !!(c && c.lastElementChild && c.lastElementChild.classList.contains("ai-figure")); }), "figure is placed at bottom of question card");
+  assert(await page.evaluate(() => {
+    const c = document.querySelector(".q-card");
+    const fig = c && c.querySelector(".ai-figure");
+    const fb = c && c.querySelector(".feedback");
+    return !!(fig && fb && (fb.compareDocumentPosition(fig) & Node.DOCUMENT_POSITION_FOLLOWING));
+  }), "figure is placed below the explanation in the question card");
   await page.screenshot({ path: path.join(OUT, "anatomy-question-figure-1.0.16.png"), fullPage: true });
   assert(await page.evaluate(() => window.__MH_TEST__.getState().stats.answered) >= 1, "anatomy answer saved");
   await page.click('[data-action="exit-quiz"]');
