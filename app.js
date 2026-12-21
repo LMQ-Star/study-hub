@@ -2642,7 +2642,7 @@
       lines.push("请用通俗易懂的话解释：为什么选这个答案？不要复述题干，要讲清关键概念和其他选项为什么不对。");
     }
     lines.push("请严格按下面格式输出，不要输出 Markdown 代码块、不要寒暄、不要展示思考过程：\n**一句话结论**：...\n**为什么对 / 为什么错**：...\n**其他选项为什么错**：...\n**易错点 / 记忆口诀**：...");
-    lines.push("说明：客观题在“其他选项为什么错”下面逐项写 A/B/C/D，对的标 ✅、错的标 ❌；非客观题可省略这一栏。每个小标题下最多 2 句话，总字数控制在 180 字以内，像老师给同学讲题一样通俗具体。");
+    lines.push("说明：客观题在“其他选项为什么错”下面逐项写 A/B/C/D，每个选项单独一行，例如“A ✅ ……”和“B ❌ ……”；非客观题可省略这一栏。每个小标题下最多 2 句话，总字数控制在 180 字以内，像老师给同学讲题一样通俗具体。");
     return lines.join("\n\n");
   }
   function renderAIQuickCard(q) {
@@ -2688,6 +2688,24 @@
         const isRight = explicitWrong ? false : (explicitRight || correctSet.indexOf(key) >= 0);
         html += '<div class="ai-opt-row ' + (isRight ? "is-right" : "is-wrong") + '"><span class="ai-opt-key">' + key + '</span><span class="ai-opt-txt">' + inline(body) + '</span><span class="ai-opt-mark">' + (isRight ? "✓" : "✗") + '</span></div>';
         return;
+      }
+      if (q && isObjective(q.type) && /(^|[；;]\s*)[A-F]\s*[✅❌✓✗]/.test(line)) {
+        const segs = line.split(/[；;]\s*(?=[A-F]\s*[✅❌✓✗])/).map(function (s) { return s.trim(); }).filter(Boolean);
+        if (segs.length >= 1 && segs.every(function (s) { return /^[A-F]\s*[✅❌✓✗]/.test(s); })) {
+          flushList();
+          segs.forEach(function (seg) {
+            const m = seg.match(/^([A-F])\s*[\.、:：．]?\s*(.+)$/);
+            if (!m) return;
+            const key = m[1];
+            const rawBody = m[2];
+            const explicitWrong = /❌|✗/.test(rawBody);
+            const explicitRight = /✅|✓/.test(rawBody);
+            const isRight = explicitWrong ? false : (explicitRight || correctSet.indexOf(key) >= 0);
+            const body = rawBody.replace(/^(?:✅|❌|✓|✗)\s*/, "");
+            html += '<div class="ai-opt-row ' + (isRight ? "is-right" : "is-wrong") + '"><span class="ai-opt-key">' + key + '</span><span class="ai-opt-txt">' + inline(body) + '</span><span class="ai-opt-mark">' + (isRight ? "✓" : "✗") + '</span></div>';
+          });
+          return;
+        }
       }
       let heading = "";
       let rest = "";
@@ -2759,8 +2777,19 @@
     }
     try { localStorage.setItem(AI_ANSWER_CACHE_KEY, JSON.stringify(cache)); } catch (e) { /* storage may be full */ }
   }
+  function canProbeLocalAI() {
+    if (typeof navigator === "undefined") return false;
+    const ua = String(navigator.userAgent || "");
+    if (/iPhone|iPad|iPod|Android|Mobile|HarmonyOS/i.test(ua)) return false;
+    if (/Safari/i.test(ua) && !/Chrome|Chromium|Edg|OPR|Firefox/i.test(ua)) return false;
+    return true;
+  }
   function probeLocalAI() {
     if (aiLocalProbe && Date.now() - aiLocalProbe.at < 30000) return Promise.resolve(aiLocalProbe.ok);
+    if (!canProbeLocalAI()) {
+      aiLocalProbe = { ok: false, at: Date.now() };
+      return Promise.resolve(false);
+    }
     if (typeof fetch !== "function" || typeof AbortController === "undefined") return Promise.resolve(false);
     const healthUrl = AI_LOCAL_ENDPOINT.replace(/\/v1\/chat\/completions$/, "/health");
     const ctl = new AbortController();
