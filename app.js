@@ -2726,6 +2726,8 @@
     const correctSet = q && isObjective(q.type) ? answerLetters(q) : [];
     let html = "";
     let list = [];
+    let figInserted = false;
+    let headingCount = 0;
     function inline(s) {
       return s.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>").replace(/`([^`]+)`/g, "<code>$1</code>");
     }
@@ -2778,6 +2780,11 @@
       }
       if (heading) {
         flushList();
+        if (!figInserted && headingCount >= 2) {
+          const figHtml = renderAIFigures(q);
+          if (figHtml) { html += figHtml; figInserted = true; }
+        }
+        headingCount++;
         if (rest && /^[（(].*(客观题|非客观题|小标题|字数|逐项写)/.test(rest)) rest = "";
         let icon = "💡", cls = "tip";
         if (/结论|答案|一句话/.test(heading)) { icon = "🎯"; cls = "concl"; }
@@ -2800,7 +2807,7 @@
       html += '<p class="ai-p">' + inline(line) + '</p>';
     });
     flushList();
-    return (html || '<p class="ai-p">' + inline(safe) + '</p>') + renderAIFigures(q);
+    return (html || '<p class="ai-p">' + inline(safe) + '</p>') + (figInserted ? "" : renderAIFigures(q));
   }
   function simpleHash(text) {
     let h = 5381;
