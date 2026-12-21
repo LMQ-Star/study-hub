@@ -2949,7 +2949,18 @@
           h += '</div>';
         }
         if (q.type === "fill") {
-          h += '<div class="flash-area"><input class="flash-input" type="text" data-mock-fill="' + escAttr(qid) + '" placeholder="填写答案" value="' + escAttr(a.value) + '" ' + (reveal ? "disabled" : "") + '></div>';
+          const fillParts = fillExpectedParts(q);
+          const fillValues = splitUserFill(a.value);
+          if (fillParts.length > 1) {
+            h += '<div class="flash-area fill-multi">';
+            fillParts.forEach(function (_, i) {
+              h += '<label class="fill-row"><span>' + (i + 1) + '</span>' +
+                '<input class="flash-input fill-input mock-fill-input" type="text" data-mock-fill="' + escAttr(qid) + '" data-fill-index="' + i + '" placeholder="第 ' + (i + 1) + ' 空" value="' + escAttr(fillValues[i] || "") + '" ' + (reveal ? "disabled" : "") + ' autocomplete="off"></label>';
+            });
+            h += '</div>';
+          } else {
+            h += '<div class="flash-area"><input class="flash-input fill-input" type="text" data-mock-fill="' + escAttr(qid) + '" placeholder="填写答案" value="' + escAttr(a.value) + '" ' + (reveal ? "disabled" : "") + '></div>';
+          }
         }
         if (!objective) {
           h += '<div class="answer-box"><div class="ab-label">参考答案</div><div class="ab-body">' + (reveal ? esc(correctAnswerText(q)) : "交卷后显示参考答案") + '</div>';
@@ -2964,8 +2975,8 @@
         h += '</div>';
       });
     });
-    if (taking) h += '<div class="btn-row"><button class="btn primary" type="button" data-action="mock-submit">交卷并判分</button></div>';
-    if (grading) h += '<div class="btn-row"><button class="btn primary" type="button" data-action="mock-finalize">完成自评并计分</button><button class="btn" type="button" data-action="mock-cancel">放弃本次</button></div>';
+    if (taking) h += '<div class="btn-row mock-dock"><button class="btn primary" type="button" data-action="mock-submit">交卷并判分</button></div>';
+    if (grading) h += '<div class="btn-row mock-dock"><button class="btn primary" type="button" data-action="mock-finalize">完成自评并计分</button><button class="btn" type="button" data-action="mock-cancel">放弃本次</button></div>';
     h += '</div>';
     return h;
   }
@@ -2987,8 +2998,16 @@
   }
   function mockSubmit() {
     if (!MSESSION) return;
+    const unanswered = mockAllQuestions().filter(function (x) {
+      if (!isObjective(x.q.type)) return false;
+      const a = mockAnswer(x.q.id);
+      if (x.q.type === "fill") return !str(a.value).trim();
+      return !a.selected.length;
+    }).length;
+    if (unanswered && !window.confirm("还有 " + unanswered + " 道客观题未作答，确定交卷吗？")) return;
     MSESSION.phase = "grading";
     render();
+    window.scrollTo({ top: 0, behavior: "smooth" });
   }
   function mockFinalize() {
     if (!MSESSION) return;
@@ -3134,6 +3153,9 @@
       if (!obj || !obj.state || (obj.kind && obj.kind !== "studyhub-backup" && obj.kind !== "modern-history-review-backup")) { toast("这不是有效的刷题备份文件"); return; }
       if (obj.subject && ACTIVE_SUBJECT && obj.subject !== ACTIVE_SUBJECT.id) { toast("这份备份属于另一个科目"); return; }
       if (!window.confirm("导入备份会覆盖当前学习进度，确定吗？")) return;
+      clearSavedSession();
+      SESSION = null;
+      MSESSION = null;
       state = loadStateFromObject(obj.state);
       rebuildData(); save(true); applyTheme(); render(); toast("备份已导入");
     });
@@ -4048,7 +4070,14 @@
       return;
     }
     if (t.getAttribute && t.getAttribute("data-mock-fill") && MSESSION) {
-      const qid = t.getAttribute("data-mock-fill"); mockAnswer(qid).value = t.value; return;
+      const qid = t.getAttribute("data-mock-fill");
+      if (t.hasAttribute("data-fill-index")) {
+        const inputs = document.querySelectorAll('.mock-fill-input[data-mock-fill="' + qid + '"]');
+        mockAnswer(qid).value = Array.prototype.map.call(inputs, function (input) { return input.value; }).join("；");
+      } else {
+        mockAnswer(qid).value = t.value;
+      }
+      return;
     }
   }
   function handleChange(e) {
