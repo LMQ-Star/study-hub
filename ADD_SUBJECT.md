@@ -118,3 +118,15 @@ subjects/registry.js 的 order 决定顺序，app.js 是两科共用的引擎，
 ```
 
 模板只描述结构，不代替题库本身。新科目必须有自己的真实数据，不能把历史或解剖的内容复制过去。
+
+## 6. 多套模拟卷与计算机持续续题
+
+- 除单卷 `mock` 外，`data.js` 支持 `mocks: [...]`（每套含 `title, total, pass, suggestMinutes, sections`，`mock` 保留第一套作兼容兜底）。`mockPapers()` 优先使用 `mocks` 列表，在模拟考页逐套列出供选择开考。
+- 模拟卷默认对单/多/判自动判分、其他题型自评；若设 `mock.autoFill: true`，则该卷内填空题也按标准答案自动判分并一次交卷出总分。判断题未选择时一律判未作答（不得分），不会把空选当成“错”。
+- 首页“常用”区与练习菜单按数据/开关自动显隐入口（无图库不显示教材图库、无笔记不显示教材过关、无词条不显示名词解释、词条不足 4 个不显示看释义猜名词）。
+- 计算机科目（`cs`）增量续题流程：
+  1. 把新专题原题录入 `sources/cs/batches-*.js`（格式同现有批次），在 `tools/build-cs-data.js` 的 `BATCHES` 与 `SOURCES_META` 中登记；在 `FILL_LIST` 补充无官方解析题目的考点解析。
+  2. 如需新增原卷模拟考，在脚本的 `mocks` 数组里按原卷题号顺序用 `idOf`/`pickRange`/`filterByType` 引用题目 ID（同一模拟卷内不得重复引用 ID，满分脚本自动校验必须为 100）。
+  3. 运行 `node tools/build-cs-data.js`：自动清洗、跨批去重（题干相同且正确答案选项文本一致才合并；已分配 `cs-xxx` ID 永不重排）、同步 `subjects/cs/data.js` 与 `config.js` 的 `dataVersion`/`stats`/`hubTotal`。
+  4. 同步更新 `tools/check-data.js` 中 `cs` 的 `items/source/terms/notes` 期望数，升级 `sw.js` 的 `CACHE` 与 `package.json` 版本后，跑 `PLAYWRIGHT_BROWSERS_PATH="$HOME/.cache/ms-playwright" npm run verify`。
+

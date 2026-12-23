@@ -108,10 +108,12 @@ const server = http.createServer((req, res) => {
   }));
   await page.goto(base, { waitUntil: "networkidle" });
   await page.waitForSelector(".subject-card");
-  assert.strictEqual(await page.locator(".subject-card").count(), 2, "two subjects");
+  assert.strictEqual(await page.locator(".subject-card").count(), 3, "three subjects");
   const hubText = await page.locator("#main").innerText();
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("人体解剖学"), "anatomy card");
+  assert(hubText.includes("计算机"), "cs card");
+  assert(hubText.includes("191"), "cs source total on hub");
   assert(hubText.includes("1,405"), "hub history denominator uses source count");
   assert(hubText.includes("726"), "hub anatomy denominator uses cleaned full bank");
   await page.screenshot({ path: path.join(OUT, "hub.png"), fullPage: true });

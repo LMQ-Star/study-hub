@@ -412,6 +412,7 @@
         return { id: str(c.id || ("card-" + i)), type: str(c.type || "专题"), title: str(c.title || ""), subtitle: str(c.subtitle || ""), body: str(c.body || ""), source: str(c.source || "") };
       }).filter(function (c) { return c.title; }),
       mock: r.mock && typeof r.mock === "object" ? r.mock : null,
+      mocks: arr(r.mocks).filter(function (m) { return m && typeof m === "object"; }),
       sources: arr(r.sources).map(function (s, i) {
         return Object.assign({ id: str(s.id || ("src-" + i)) }, s);
       })
@@ -438,6 +439,7 @@
       comparisons: merge(base.comparisons, e.comparisons),
       cards: merge(base.cards, e.cards),
       mock: base.mock || e.mock,
+      mocks: base.mocks && base.mocks.length ? base.mocks : e.mocks,
       sources: merge(base.sources, e.sources)
     };
   }
@@ -1271,6 +1273,7 @@
       return arr(q.options).findIndex(function (o) { return selected.indexOf(o) >= 0; }) >= 0 && normText(selected[0]) === normText(q.ans);
     }
     if (q.type === "judge") {
+      if (!selected || !selected.length) return false;
       const sel = selected[0];
       const selTrue = sel === "A" || sel === "正确" || sel === "对" || sel === "√" || sel === "true" || sel === "T";
       return selTrue === judgeAnswer(q);
@@ -1730,12 +1733,13 @@
     }
 
     h += '<div class="section-head"><h2>常用</h2></div>';
+    const feats = ACTIVE_SUBJECT.features || {};
     h += '<div class="quick-grid">' +
-      quickCard("教材图库", "gallery", "图") +
+      (arr(AI_FIGURES[ACTIVE_SUBJECT.id]).length ? quickCard("教材图库", "gallery", "图") : "") +
       quickCard("错题本", "wrong", "↺") +
-      quickCard("模拟考", "mock", "◎") +
-      quickCard("教材过关", "notes", "册") +
-      quickCard("名词解释", "terms", "释") +
+      (feats.mock !== false ? quickCard("模拟考", "mock", "◎") : "") +
+      (DATA.notes.length ? quickCard(((ACTIVE_SUBJECT.labels || {}).notes || "教材过关"), "notes", "册") : "") +
+      (DATA.terms.length ? quickCard("名词解释", "terms", "释") : "") +
       '</div>';
     h += '</div>';
     return h;
@@ -1857,11 +1861,12 @@
           '<span class="resume-meta">第 ' + savedSession.current + ' / ' + savedSession.total + ' 题</span></button>';
       }
       h += '<div class="card read-entry"><div><b>看题背答案</b><span>全部 ' + all.length + ' 道 · 滑过自动标绿</span></div><button class="btn primary" type="button" data-action="start-read">查看全部</button></div>';
-      h += '<div class="btn-row quiz-quick-row"><button class="btn" type="button" data-action="nav" data-path="wrong">错题本' + (Object.keys(state.wrong || {}).length ? ' · ' + Object.keys(state.wrong).length : '') + '</button><button class="btn" type="button" data-action="nav" data-path="mock">模拟考</button></div>';
+      h += '<div class="btn-row quiz-quick-row"><button class="btn" type="button" data-action="nav" data-path="wrong">错题本' + (Object.keys(state.wrong || {}).length ? ' · ' + Object.keys(state.wrong).length : '') + '</button>' + ((ACTIVE_SUBJECT.features || {}).mock !== false ? '<button class="btn" type="button" data-action="nav" data-path="mock">模拟考</button>' : '') + '</div>';
       h += '<div class="section-head"><h2>考前模式</h2></div>';
+      const quickCount = Math.min(BATCH_SIZE, all.length);
       h += '<div class="mode-grid">' +
-        modeCard("考前 20 题", "冲", "start-quick") +
-        modeCard("看释义猜名词", "猜", "start-term-guess") +
+        modeCard("考前 " + quickCount + " 题", "冲", "start-quick") +
+        (termGuessPool().length >= 4 ? modeCard("看释义猜名词", "猜", "start-term-guess") : "") +
         (ACTIVE_SUBJECT.features && ACTIVE_SUBJECT.features.allBank ? modeCard("全部题库", "库", "start-all-bank") : "") +
         '</div>';
       h += '<div class="section-head"><h2>' + esc(chapterTitle()) + '</h2></div><div class="chapter-grid">';
@@ -1908,7 +1913,7 @@
     const src = sourceItems();
     if (!src.length) { toast("还没有题库"); return; }
     const ids = takeBatch(src).map(function (q) { return q.id; });
-    SESSION = newSession(ids, "quick", "考前 20 题", null);
+    SESSION = newSession(ids, "quick", "考前 " + ids.length + " 题", null);
     SESSION.poolTotal = src.length;
     go("quiz");
   }
@@ -2893,29 +2898,41 @@
     const n = Number(sec.perItem || sec.scoreEach || (sec.scoreMax && sec.items ? sec.scoreMax / sec.items.length : 1));
     return isNaN(n) ? 1 : n;
   }
+  function mockPapers() {
+    const list = arr(DATA && DATA.mocks).filter(function (m) { return m && arr(m.sections).length; });
+    if (list.length) return list;
+    return (DATA && DATA.mock && arr(DATA.mock.sections).length) ? [DATA.mock] : [];
+  }
+  function mockAutoGrade(q) {
+    return isObjective(q.type) || !!(MSESSION && MSESSION.mock && MSESSION.mock.autoFill && q.type === "fill");
+  }
   function renderMock() {
     if (MSESSION) return renderMockExam();
-    const mock = DATA.mock;
-    let h = '<div class="page">' + topbar("模拟考", "100 分制 · 客观自动判分 · 主观自评");
+    const papers = mockPapers();
+    let h = '<div class="page">' + topbar("模拟考", "100 分制 · 原卷题型分值 · 自动判分");
     if (state.mocks.length) {
       h += '<div class="card"><div class="section-head" style="margin:0 0 5px"><h2>历史成绩</h2></div>' +
         state.mocks.slice(0, 10).map(function (m) {
           return '<div class="metric-item"><span>' + esc(m.title) + ' · ' + esc(new Date(m.at).toLocaleDateString("zh-CN")) + '</span><b>' + esc(m.score) + ' / ' + esc(m.total) + '</b></div>';
         }).join("") + '</div>';
     }
-    if (!mock || !arr(mock.sections).length) {
-      h += emptyBlock("考", "模拟卷还没有配置", "需要先确认学校题型、分值和考试范围，再按 100 分制组卷。不会拿其他学校试卷冒充南华真题。", '<button class="btn primary small" data-action="nav" data-path="settings">查看范围设置</button>');
+    if (!papers.length) {
+      h += emptyBlock("考", "模拟卷还没有配置", "需要先确认学校题型、分值和考试范围，再按 100 分制组卷。不会拿其他学校试卷冒充真题。", '<button class="btn primary small" data-action="nav" data-path="settings">查看范围设置</button>');
     } else {
-      const total = Number(mock.total) || 100;
-      h += '<div class="mock-card"><h3>' + esc(mock.title || "模拟考") + '</h3>' +
-        '<p class="mock-line">满分 ' + total + ' · 建议 ' + (mock.suggestMinutes || 120) + ' 分钟</p>' +
-        '<button class="btn primary block" style="margin-top:13px" type="button" data-action="start-mock">开始模拟考</button></div>';
+      papers.forEach(function (mock, idx) {
+        const total = Number(mock.total) || 100;
+        const count = mock.sections.reduce(function (n, s) { return n + arr(s.items).length; }, 0);
+        h += '<div class="mock-card"><h3>' + esc(mock.title || ("模拟卷 " + (idx + 1))) + '</h3>' +
+          '<p class="mock-line">满分 ' + total + ' · 共 ' + count + ' 题 · 建议 ' + (mock.suggestMinutes || 120) + ' 分钟</p>' +
+          '<button class="btn primary block" style="margin-top:13px" type="button" data-action="start-mock" data-mock-index="' + idx + '">' + (papers.length > 1 ? "开始这套卷" : "开始模拟考") + '</button></div>';
+      });
     }
     h += '</div>';
     return h;
   }
-  function startMock() {
-    const mock = DATA.mock;
+  function startMock(index) {
+    const papers = mockPapers();
+    const mock = papers[Number(index) || 0] || papers[0];
     if (!mock || !arr(mock.sections).length) { toast("还没有模拟卷"); return; }
     MSESSION = { mock: mock, answers: {}, phase: "taking", startedAt: Date.now(), result: null };
     SESSION = null;
@@ -2955,7 +2972,7 @@
         if (!q) return;
         const a = mockAnswer(qid);
         const why = usefulExplanation(q);
-        const objective = isObjective(q.type);
+        const objective = mockAutoGrade(q);
         const ok = objective ? checkObjective(q, a.selected, a.value) : null;
         const maxEach = mockScoreFor(sec, q);
         const reveal = !taking;
@@ -3026,12 +3043,16 @@
   function mockSubmit() {
     if (!MSESSION) return;
     const unanswered = mockAllQuestions().filter(function (x) {
-      if (!isObjective(x.q.type)) return false;
+      if (!mockAutoGrade(x.q)) return false;
       const a = mockAnswer(x.q.id);
       if (x.q.type === "fill") return !str(a.value).trim();
       return !a.selected.length;
     }).length;
-    if (unanswered && !window.confirm("还有 " + unanswered + " 道客观题未作答，确定交卷吗？")) return;
+    if (unanswered && !window.confirm("还有 " + unanswered + " 道题未作答，确定交卷吗？")) return;
+    if (mockAllQuestions().every(function (x) { return mockAutoGrade(x.q); })) {
+      mockFinalize();
+      return;
+    }
     MSESSION.phase = "grading";
     render();
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -3041,7 +3062,7 @@
     let total = 0, correctCount = 0, subjectiveCount = 0, wrongList = [];
     mockAllQuestions().forEach(function (x) {
       const q = x.q, a = mockAnswer(q.id), max = mockScoreFor(x.sec, q);
-      if (isObjective(q.type)) {
+      if (mockAutoGrade(q)) {
         const ok = checkObjective(q, a.selected, a.value);
         if (ok) { total += max; correctCount++; } else wrongList.push({ q: q, a: a });
         recordAnswer(q, ok, null);
@@ -4037,7 +4058,7 @@
       case "chapter-select": chapterSelect(actEl.getAttribute("data-chapter"), actEl.getAttribute("data-on") === "1"); break;
       case "add-note": addCustomNote(); break;
       case "term-cat": ui.termCat = actEl.getAttribute("data-cat") || "all"; render(); break;
-      case "start-mock": startMock(); break;
+      case "start-mock": startMock(actEl.getAttribute("data-mock-index")); break;
       case "mock-opt": handleMockOption(actEl); break;
       case "mock-submit": mockSubmit(); break;
       case "mock-finalize": mockFinalize(); break;
@@ -4272,6 +4293,7 @@
     getStore: function () { return { key: STORE_KEY, legacyKey: LEGACY_KEY, subject: ACTIVE_SUBJECT && ACTIVE_SUBJECT.id }; },
     getState: function () { return JSON.parse(JSON.stringify(state)); },
     getData: function () { return DATA; },
+    getItem: function (id) { return ITEM_BY_ID.get(id) || null; },
     getUsefulExplanation: function (id) { const q = ITEM_BY_ID.get(id); return q ? usefulExplanation(q) : ""; },
     fillParts: function (id) { const q = ITEM_BY_ID.get(id); return q ? fillExpectedParts(q) : []; },
     displayStem: function (id) { const q = ITEM_BY_ID.get(id); return q ? displayStem(q) : ""; },

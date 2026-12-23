@@ -1,11 +1,12 @@
-/* 校验两个科目的题库完整性和配置一致性。 */
+/* 校验各科目的题库完整性和配置一致性。 */
 const fs = require("fs");
 const path = require("path");
 const assert = require("assert");
 const ROOT = path.resolve(__dirname, "..");
 const SUBJECTS = [
   { id: "history", file: "subjects/history/data.js", items: 2018, source: 1405, terms: 513, notes: 54 },
-  { id: "anatomy", file: "subjects/anatomy/data.js", items: 726, source: 342, terms: 245, notes: 210 }
+  { id: "anatomy", file: "subjects/anatomy/data.js", items: 726, source: 342, terms: 245, notes: 210 },
+  { id: "cs", file: "subjects/cs/data.js", items: 191, source: 191, terms: 39, notes: 8 }
 ];
 
 for (const spec of SUBJECTS) {
@@ -54,5 +55,20 @@ for (const spec of SUBJECTS) {
       for (const id of sec.items || []) assert(ids.has(id), spec.id + ": mock item missing " + id);
     }
   }
-  console.log("PASS " + spec.id + " items=" + data.items.length + " source=" + spec.source + " terms=" + data.terms.length + " notes=" + data.notes.length);
+  const mList = data.mocks || [];
+  for (const m of mList) {
+    const seen = new Set();
+    let totalScore = 0;
+    for (const sec of m.sections || []) {
+      for (const id of sec.items || []) {
+        assert(ids.has(id), spec.id + ": mocks item missing " + id);
+        assert(!seen.has(id), spec.id + ": duplicate item inside mock " + m.title + " " + id);
+        seen.add(id);
+      }
+      const per = Number(sec.perItem || (sec.scoreMax ? sec.scoreMax / (sec.items || []).length : 1));
+      totalScore += per * (sec.items || []).length;
+    }
+    assert.strictEqual(Math.round(totalScore * 10) / 10, Number(m.total || 100), spec.id + ": mock total score != 100 for " + m.title);
+  }
+  console.log("PASS " + spec.id + " items=" + data.items.length + " source=" + spec.source + " terms=" + data.terms.length + " notes=" + data.notes.length + (mList.length ? " mocks=" + mList.length : ""));
 }
