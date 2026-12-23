@@ -12,11 +12,11 @@
     profileText: "沛沛专属",
     accent: "#1d5fd6",
     target: 60,
-    examDate: "",
+    examDate: "2026-12-26",
     dataUrl: "subjects/cs/data.js",
     legacyKey: "",
     reportUrl: "",
-    dataVersion: "1.0.2",
+    dataVersion: "1.0.3",
     hubTotal: 206,
     stats: {"items":206,"source":206,"terms":42,"notes":10,"chapters":7,"mocks":9},
     labels: {

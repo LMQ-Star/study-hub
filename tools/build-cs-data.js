@@ -12,6 +12,8 @@ const { B1, B2, B3, B4 } = require(path.join(ROOT, "sources/cs/batches-1.js"));
 const { B5, B6, B7, B8 } = require(path.join(ROOT, "sources/cs/batches-2.js"));
 const { B9, B10 } = require(path.join(ROOT, "sources/cs/batches-3.js"));
 
+const CS_EXAM_DATE = "2026-12-26"; // 用户确认：本周六（2026-12-26）考试
+
 /* ---------------- 文本清洗 ---------------- */
 function cleanBasic(s) {
   return String(s || "")
@@ -527,7 +529,7 @@ const meta = {
   scope: "超星专题作业原题（去重后按知识模块复习）",
   textbook: "用户提供超星学习通作业/测验原题",
   target: 60,
-  examDate: "",
+  examDate: CS_EXAM_DATE,
   dailyQuestions: 20,
   dailyMinutes: 30,
   version: dataVersion,
@@ -574,7 +576,7 @@ const configJs = `/* 计算机 · 科目配置（由 tools/build-cs-data.js 同�
     profileText: "沛沛专属",
     accent: "#1d5fd6",
     target: 60,
-    examDate: "",
+    examDate: "${CS_EXAM_DATE}",
     dataUrl: "subjects/cs/data.js",
     legacyKey: "",
     reportUrl: "",
