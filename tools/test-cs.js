@@ -1,6 +1,6 @@
 /* 计算机科目端到端测试（WebKit + 真实题库，不注入假题）：
  * 覆盖：三科目入口与隔离、首页无空入口、按模块刷题、单选/判断点选即判与答对自动跳题、
- * 错题入库、看题模式全量/按模块筛选、词条与速记、7 套模拟原卷开考与全对 100 分（含填空自动判分）、移动端无横向溢出。
+ * 错题入库、看题模式全量/按模块筛选、词条与速记、9 套模拟原卷开考与全对 100 分（含单空/多空填空自动判分与错题原答案复现）、移动端无横向溢出。
  */
 "use strict";
 const fs = require("fs");
@@ -52,20 +52,37 @@ async function assertNoOverflow(page, label) {
   assert(over <= 1, label + " horizontal overflow: " + over);
 }
 
-async function answerMockPaper(page, items, wrongFirstIdx) {
+async function fillMockValue(page, item, value) {
+  const multiSel = '.mock-fill-input[data-mock-fill="' + item.qid + '"][data-fill-index]';
+  const count = await page.locator(multiSel).count();
+  if (count > 1) {
+    const parts = String(value).split(/[；;|｜]/).map((s) => s.trim());
+    for (let k = 0; k < count; k++) {
+      await page.fill(multiSel + '[data-fill-index="' + k + '"]', parts[k] || "");
+    }
+  } else {
+    const sel = '[data-mock-fill="' + item.qid + '"]';
+    await page.fill(sel, String(value));
+    await page.dispatchEvent(sel, "change");
+  }
+}
+
+async function answerMockPaper(page, items, wrongFirstIdx, overrides) {
+  const ov = overrides || {};
   for (let i = 0; i < items.length; i++) {
     const item = items[i];
+    const hasOv = Object.prototype.hasOwnProperty.call(ov, item.qid);
     if (item.type === "fill") {
-      const sel = '[data-mock-fill="' + item.qid + '"]';
-      await page.fill(sel, item.ans);
-      await page.dispatchEvent(sel, "change");
+      await fillMockValue(page, item, hasOv ? ov[item.qid] : item.ans);
     } else if (item.type === "multi") {
-      for (const ch of item.ans.split("")) {
+      const val = hasOv ? String(ov[item.qid]) : item.ans;
+      for (const ch of val.split("")) {
         await page.click('.mock-question [data-action="mock-opt"][data-key="' + ch + '"][data-qid="' + item.qid + '"]');
       }
     } else {
       let key = item.type === "judge" ? (item.ans === "T" ? "A" : "B") : item.ans;
       if (i === wrongFirstIdx) key = key === "A" ? "B" : "A";
+      if (hasOv) key = String(ov[item.qid]);
       await page.click('.mock-question [data-action="mock-opt"][data-key="' + key + '"][data-qid="' + item.qid + '"]');
     }
   }
@@ -74,8 +91,9 @@ async function answerMockPaper(page, items, wrongFirstIdx) {
 async function currentMockQuestions(page) {
   return page.evaluate(() => {
     return Array.from(document.querySelectorAll(".mock-question")).map((box) => {
-      const qidEl = box.querySelector("[data-qid]");
-      const qid = qidEl ? qidEl.getAttribute("data-qid") : "";
+      const qidEl = box.getAttribute("data-qid") ? box : box.querySelector("[data-qid]");
+      const fillEl = box.querySelector("[data-mock-fill]");
+      const qid = qidEl ? qidEl.getAttribute("data-qid") : (fillEl ? fillEl.getAttribute("data-mock-fill") : "");
       const q = window.__MH_TEST__.getItem(qid);
       return { qid: qid, type: q.type, ans: q.ans };
     });
@@ -114,7 +132,7 @@ async function currentMockQuestions(page) {
     const homeText = await page.locator("#main").innerText();
     assert(homeText.includes("计算机刷题"), "cs brand shown");
     assert(homeText.includes("按模块刷题"), "module brush label");
-    for (const m of ["信息与大数据", "机器学习", "人工智能", "大模型", "具身智能", "WPS 办公"]) {
+    for (const m of ["计算机基础", "信息与大数据", "机器学习", "人工智能", "大模型", "具身智能", "WPS 办公"]) {
       assert(homeText.includes(m), "module card missing: " + m);
     }
     assert.strictEqual(await page.locator('#main [data-path="gallery"]').count(), 0, "cs hides empty gallery entry");
@@ -122,14 +140,14 @@ async function currentMockQuestions(page) {
     assert.strictEqual(await page.locator('#main [data-path="notes"]').count(), 1, "notes entry shown");
     assert.strictEqual(await page.locator('#main [data-path="terms"]').count(), 1, "terms entry shown");
     await assertNoOverflow(page, "cs home");
-    console.log("PASS 3 首页 6 大模块齐全，无空图库入口");
+    console.log("PASS 3 首页 7 大模块齐全，无空图库入口");
 
     await page.click('#tabbar [data-path="quiz"]');
     await page.waitForSelector('#main [data-action="start-chapter"]');
     const moduleBtns = await page.locator('#main [data-action="start-chapter"]').allInnerTexts();
-    assert.strictEqual(moduleBtns.length, 6, "quiz menu shows 6 module buttons: " + JSON.stringify(moduleBtns));
+    assert.strictEqual(moduleBtns.length, 7, "quiz menu shows 7 module buttons: " + JSON.stringify(moduleBtns));
     assert.strictEqual(await page.locator('#main [data-action="start-all-bank"]').count(), 0, "all-bank hidden for cs");
-    assert.strictEqual(await page.locator('#main [data-action="start-term-guess"]').count(), 1, "term-guess available with 39 terms");
+    assert.strictEqual(await page.locator('#main [data-action="start-term-guess"]').count(), 1, "term-guess available with 42 terms");
     assert((await page.locator('#main [data-action="start-quick"]').innerText()).includes("考前 20 题"), "quick 20 title");
     console.log("PASS 4 刷题菜单模块与功能开关正确");
 
@@ -176,19 +194,22 @@ async function currentMockQuestions(page) {
     await page.waitForSelector('[data-action="start-read"]');
     await page.click('[data-action="start-read"]');
     await page.waitForSelector(".read-item", { timeout: 5000 });
-    assert.strictEqual(await page.locator(".read-item").count(), 191, "read-all lists all 191 unique source questions");
+    assert.strictEqual(await page.locator(".read-item").count(), 206, "read-all lists all 206 unique source questions");
     assert.strictEqual(await page.locator('[data-action="read-know"], [data-action="self"]').count(), 0, "no forced self-grade buttons in read-all");
+    await page.click('[data-action="read-chapter"][data-value="计算机基础"]');
+    await page.waitForTimeout(200);
+    assert.strictEqual(await page.locator(".read-item").count(), 15, "read filter Computer Basics shows 15");
     await page.click('[data-action="read-chapter"][data-value="具身智能"]');
     await page.waitForTimeout(200);
     assert.strictEqual(await page.locator(".read-item").count(), 20, "read filter Embodied AI shows 20");
     await assertNoOverflow(page, "cs read-all");
     await page.click('[data-action="read-exit"]');
     await page.waitForSelector('#main [data-action="start-chapter"]');
-    console.log("PASS 7 看题模式列出全部 191 道唯一原题、无强制自评、按模块筛选正常");
+    console.log("PASS 7 看题模式列出全部 206 道唯一原题、无强制自评、按模块筛选正常");
 
     await page.click('#tabbar [data-path="terms"]');
     await page.waitForSelector(".term-item");
-    assert.strictEqual(await page.locator(".term-item").count(), 39, "39 terms listed");
+    assert.strictEqual(await page.locator(".term-item").count(), 42, "42 terms listed");
     await page.locator(".term-item").first().click();
     await page.waitForSelector('#termSheet:not([hidden])');
     await page.click("#termSheetClose");
@@ -197,13 +218,13 @@ async function currentMockQuestions(page) {
     const notesText = await page.locator("#main").innerText();
     assert(notesText.includes("教材过关") && notesText.includes("速记"), "notes tabs shown");
     assert(!notesText.includes("时间轴") && !notesText.includes("对比"), "timeline/compare hidden");
-    console.log("PASS 8 名词解释 39 词条弹窗与速记笔记正常");
+    console.log("PASS 8 名词解释 42 词条弹窗与速记笔记正常");
 
     await page.evaluate(() => { location.hash = "#/mock?subject=cs"; });
     await page.waitForSelector('[data-action="start-mock"]');
-    assert.strictEqual(await page.locator(".mock-card").count(), 7, "7 mock papers listed");
+    assert.strictEqual(await page.locator(".mock-card").count(), 9, "9 mock papers listed");
     await assertNoOverflow(page, "cs mock list");
-    console.log("PASS 9 模拟考页展示 7 套完整原卷");
+    console.log("PASS 9 模拟考页展示 9 套完整原卷");
 
     // 第 1 套（30 题，单选每题 3.3 分）：故意答错第 1 题、其余全对 -> 100 - 3.3 = 96.7
     await page.locator('[data-action="start-mock"]').nth(0).click();
@@ -256,6 +277,86 @@ async function currentMockQuestions(page) {
     assert.strictEqual(r3.score, 1.4, "only fill right -> score=1.4, got " + r3.score);
     console.log("PASS 12 专题7 模拟卷中的填空题支持自动判分（填对得 1.4 分、无需自评）");
 
+    // 新增专题1/专题2 填空与多空精确判分单测（不依赖索引，用来源编号定位题目）
+    const basicIds = await page.evaluate(() => {
+      const list = window.__MH_TEST__.getData().items.filter((q) => q.source === "超星作业·专题2");
+      const byStem = (kw) => (list.find((q) => q.stem.indexOf(kw) >= 0) || {}).id;
+      return { q79: byStem("十进制数79"), f8: byStem("(1101101011.111101)"), f9: byStem("(604.7)"), f10: byStem("1706D") };
+    });
+    assert(basicIds.q79 && basicIds.f8 && basicIds.f9 && basicIds.f10, "all 4 target questions found");
+    const judgeChecks = await page.evaluate((ids) => {
+      const T = window.__MH_TEST__;
+      return {
+        q79A: T.checkAnswer(ids.q79, ["A"], ""), q79D: T.checkAnswer(ids.q79, ["D"], ""),
+        f8ok: T.checkAnswer(ids.f8, [], "36B.F4"), f8lower: T.checkAnswer(ids.f8, [], "36b.f4"), f8wrap: T.checkAnswer(ids.f8, [], "(36B.F4)H"),
+        f8disp: T.displayStem(ids.f8), f8ansText: T.answerText(ids.f8),
+        f9ok: T.checkAnswer(ids.f9, [], "110000100.111"), f9miss0: T.checkAnswer(ids.f9, [], "110000100.11"),
+        f10parts: T.fillParts(ids.f10).length, f10text: T.answerText(ids.f10),
+        f10ok1: T.checkAnswer(ids.f10, [], "3126；B1A6"), f10ok2: T.checkAnswer(ids.f10, [], "3126;B1A6"),
+        f10swap: T.checkAnswer(ids.f10, [], "B1A6；3126"), f10miss: T.checkAnswer(ids.f10, [], "3126"), f10bad2: T.checkAnswer(ids.f10, [], "3126；B1A7")
+      };
+    }, basicIds);
+    assert(judgeChecks.q79A && !judgeChecks.q79D, "q79 answer is A not D");
+    assert(judgeChecks.f8ok && judgeChecks.f8lower && !judgeChecks.f8wrap, "f8 only accepts bare value like 36B.F4");
+    assert(judgeChecks.f8disp.indexOf("______") >= 0 && judgeChecks.f8disp.indexOf("（……）") < 0, "f8 stem keeps its blank intact: " + judgeChecks.f8disp);
+    assert.strictEqual(judgeChecks.f8ansText, "36B.F4");
+    assert(judgeChecks.f9ok && !judgeChecks.f9miss0, "f9 binary answer exact");
+    assert.strictEqual(judgeChecks.f10parts, 2, "f10 has 2 fill parts");
+    assert.strictEqual(judgeChecks.f10text, "3126；B1A6", "f10 answer display");
+    assert(judgeChecks.f10ok1 && judgeChecks.f10ok2, "f10 accepts both parts correctly");
+    assert(!judgeChecks.f10swap && !judgeChecks.f10miss && !judgeChecks.f10bad2, "f10 rejects swapped/missing/wrong parts");
+    console.log("PASS 13 专题2 填空精确比对与双空（区位码/国标码/机内码）按位判分正确");
+
+    // 专题1 新原卷（索引 7，5 道单选每题 20 分）：全对得 100
+    await page.click('[data-action="mock-history"]');
+    await page.waitForSelector(".mock-card");
+    await page.locator('[data-action="start-mock"]').nth(7).click();
+    await page.waitForSelector('.mock-question [data-action="mock-opt"]');
+    const paper8 = await currentMockQuestions(page);
+    assert.strictEqual(paper8.length, 5, "paper 8 (topic 1) has 5 questions");
+    await answerMockPaper(page, paper8, -1);
+    await page.click('[data-action="mock-submit"]');
+    await page.waitForSelector(".result-hero", { timeout: 10000 });
+    const r8 = await page.evaluate(() => window.__MH_TEST__.getMSession().result);
+    assert.strictEqual(r8.score, 100, "paper 8 all correct must be 100/100, got " + r8.score);
+    assert.strictEqual(r8.correctCount, 5);
+    console.log("PASS 14 专题1 计算与思维方式变革原卷全对得 100 分（与截图 100 分一致）");
+
+    // 专题2 新原卷（索引 8，7 单选 + 3 填空共 100 分）：
+    // 先按用户截图原答案作答（#3 选 D、#8 填带括号和 H 的值，其余按原正确答案）应恰好复现 80 分；再全填正确答案得 100 分。
+    await page.click('[data-action="mock-history"]');
+    await page.waitForSelector(".mock-card");
+    await page.locator('[data-action="start-mock"]').nth(8).click();
+    await page.waitForSelector('.mock-question [data-action="mock-opt"]');
+    const paper9 = await currentMockQuestions(page);
+    assert.strictEqual(paper9.length, 10, "paper 9 (topic 2) has 10 questions");
+    assert.strictEqual(await page.locator('.mock-fill-input[data-mock-fill="' + basicIds.f10 + '"]').count(), 2, "f10 renders 2 input boxes in mock exam");
+    const origWrong = {};
+    origWrong[basicIds.q79] = "D";
+    origWrong[basicIds.f8] = "( 36B.F4)H";
+    await answerMockPaper(page, paper9, -1, origWrong);
+    await page.click('[data-action="mock-submit"]');
+    await page.waitForSelector(".result-hero", { timeout: 10000 });
+    const r9orig = await page.evaluate(() => window.__MH_TEST__.getMSession().result);
+    assert.strictEqual(r9orig.score, 80, "reproducing user original answers must score exactly 80, got " + r9orig.score);
+    assert.strictEqual(r9orig.correctCount, 8, "original answers -> 8 correct");
+    assert.strictEqual(r9orig.wrongCount, 2, "original answers -> 2 wrong");
+    assert.strictEqual(r9orig.subjectiveCount, 0, "all questions including fills auto-graded");
+    console.log("PASS 15 专题2 原卷按截图原作答实跑恰好复现 80 分（错 #3 与 #8）");
+
+    await page.click('[data-action="mock-history"]');
+    await page.waitForSelector(".mock-card");
+    await page.locator('[data-action="start-mock"]').nth(8).click();
+    await page.waitForSelector('.mock-question [data-action="mock-opt"]');
+    await answerMockPaper(page, paper9, -1);
+    await page.click('[data-action="mock-submit"]');
+    await page.waitForSelector(".result-hero", { timeout: 10000 });
+    const r9right = await page.evaluate(() => window.__MH_TEST__.getMSession().result);
+    assert.strictEqual(r9right.score, 100, "paper 9 all correct must be 100/100, got " + r9right.score);
+    assert.strictEqual(r9right.correctCount, 10, "paper 9 all correct -> correctCount=10");
+    assert.strictEqual(r9right.subjectiveCount, 0, "paper 9 auto-graded -> subjectiveCount=0");
+    console.log("PASS 16 专题2 原卷按正确答案作答（含第1/2空分别输入）全对得 100 分");
+
     const keys = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.indexOf("studyhub:v1:") === 0));
     console.log("localStorage study keys:", keys);
     assert(keys.includes("studyhub:v1:cs"), "cs key persisted");
@@ -267,7 +368,7 @@ async function currentMockQuestions(page) {
     await page.evaluate(() => { location.hash = "#/home?subject=anatomy"; });
     await page.waitForSelector("#main .chapter-grid");
     assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "anatomy");
-    console.log("PASS 13 三科切换与进度存储隔离正常");
+    console.log("PASS 17 三科切换与进度存储隔离正常");
 
     assert.deepStrictEqual(errors, [], "no page/console errors: " + errors.join("\n"));
     console.log("\nALL CS E2E TESTS PASSED");

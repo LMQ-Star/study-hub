@@ -10,6 +10,7 @@ const path = require("path");
 const ROOT = path.resolve(__dirname, "..");
 const { B1, B2, B3, B4 } = require(path.join(ROOT, "sources/cs/batches-1.js"));
 const { B5, B6, B7, B8 } = require(path.join(ROOT, "sources/cs/batches-2.js"));
+const { B9, B10 } = require(path.join(ROOT, "sources/cs/batches-3.js"));
 
 /* ---------------- 文本清洗 ---------------- */
 function cleanBasic(s) {
@@ -169,6 +170,7 @@ function assignChapter(batchId, stem) {
   if (batchId === "B5") return "WPS 办公";
   if (batchId === "B6" || batchId === "B7") return "大模型";
   if (batchId === "B8") return "具身智能";
+  if (batchId === "B9" || batchId === "B10") return "计算机基础";
   // B2 / B3 / B4：机器学习、大模型术语、人工智能基础
   if (/大模型|大型模型/.test(stem)) return "大模型";
   if (/监督学习|无监督|强化学习|聚类|分类|回归|深度学习|神经网络|支持向量机|过拟合|过度拟合|泛化|样本|机器学习|GPU|ChatGPT|chatGPT|Transformer|自动获取知识/.test(stem)) return "机器学习";
@@ -197,7 +199,9 @@ const SOURCES_META = [
   { batchId: "B5", title: "超星学习通：专题9 - WPS（28题，原卷）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=58885838&type=2" },
   { batchId: "B6", title: "超星学习通：专题10 - 大模型（35题，原卷）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=59135247&type=2" },
   { batchId: "B7", title: "超星学习通：专题11 - 大语言模型（36题，原卷；原页未附标准答案已核定）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=59135323&type=2" },
-  { batchId: "B8", title: "超星学习通：专题12 - 具身智能（20题，原卷）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=59135357&type=2" }
+  { batchId: "B8", title: "超星学习通：专题12 - 具身智能（20题，原卷）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=59135357&type=2" },
+  { batchId: "B9", title: "超星学习通章节测验：作业1-专题1 计算与思维方式变革（5题，满分100，截图成绩100分）", url: "" },
+  { batchId: "B10", title: "超星学习通章节测验：专题2 信息在计算机中的表示（10题，满分100，截图成绩80分；2处失分已核定正确答案）", url: "" }
 ];
 const BATCHES = [
   { batchId: "B1", list: B1, shortSrc: "信息与大数据作业" },
@@ -207,7 +211,9 @@ const BATCHES = [
   { batchId: "B5", list: B5, shortSrc: "专题9" },
   { batchId: "B6", list: B6, shortSrc: "专题10" },
   { batchId: "B7", list: B7, shortSrc: "专题11" },
-  { batchId: "B8", list: B8, shortSrc: "专题12" }
+  { batchId: "B8", list: B8, shortSrc: "专题12" },
+  { batchId: "B9", list: B9, shortSrc: "专题1" },
+  { batchId: "B10", list: B10, shortSrc: "专题2" }
 ];
 
 BATCHES.forEach(function (batch) {
@@ -234,7 +240,7 @@ BATCHES.forEach(function (batch) {
     const sourceTag = batch.shortSrc;
     const myAns = raw.my ? String(raw.my).trim().toUpperCase() : null;
     if (myAns && myAns !== ans) {
-      mergeNotes.push("专题11 第" + raw.n + "题：原页“我的答案”=" + myAns + "，核定正确答案=" + ans + "（已按正确口径录入）");
+      mergeNotes.push(batch.shortSrc + " 第" + raw.n + "题：原页“我的答案”=" + myAns + "，核定正确答案=" + ans + "（已按正确口径录入）");
     }
 
     if (byStem.has(key)) {
@@ -303,7 +309,7 @@ if (conflicts.length) {
 }
 
 /* ---------------- 排序：按模块教学顺序 + ID 顺序（不改 ID） ---------------- */
-const MODULE_ORDER = ["信息与大数据", "机器学习", "人工智能", "大模型", "具身智能", "WPS 办公"];
+const MODULE_ORDER = ["计算机基础", "信息与大数据", "机器学习", "人工智能", "大模型", "具身智能", "WPS 办公"];
 const sortedItems = pool.slice().sort(function (a, b) {
   const ma = MODULE_ORDER.indexOf(a.chapter), mb = MODULE_ORDER.indexOf(b.chapter);
   if (ma !== mb) return ma - mb;
@@ -391,6 +397,19 @@ const mocks = [
       { name: "单项选择题", type: "single", perItem: 5, items: pickRange("B8", 1, 10) },
       { name: "多项选择题", type: "multi", perItem: 5, items: pickRange("B8", 11, 20) }
     ]
+  },
+  {
+    id: "cs-p8", title: "专题1 · 计算与思维方式变革（原卷）", total: 100, pass: 60, suggestMinutes: 10,
+    sections: [
+      { name: "单项选择题", type: "single", perItem: 20, items: pickRange("B9", 1, 5) }
+    ]
+  },
+  {
+    id: "cs-p9", title: "专题2 · 信息在计算机中的表示（原卷）", total: 100, pass: 60, suggestMinutes: 15,
+    sections: [
+      { name: "单项选择题", type: "single", perItem: 10, items: pickRange("B10", 1, 7) },
+      { name: "填空题", type: "fill", perItem: 10, items: pickRange("B10", 8, 10) }
+    ]
   }
 ];
 const ITEM_MAP = new Map(sortedItems.map(function (q) { return [q.id, q]; }));
@@ -451,7 +470,10 @@ const terms = [
   { name: "自注意力机制", chapter: "大模型", definition: "Transformer 的核心机制，允许模型在处理序列中每个词时同时计算并关注序列中所有其他位置的重要程度，从而捕捉上下文语义关联。" },
   { name: "位置编码", chapter: "大模型", definition: "Transformer 中向词嵌入向量注入位置信息的技术，弥补自注意力机制本身无法感知词语先后顺序的不足，是 Transformer 的关键技术之一。" },
   { name: "微调", chapter: "大模型", definition: "在已预训练的大模型基础上，用特定领域或特定任务的数据继续训练并调整部分参数，使模型快速适应专业任务的方法。" },
-  { name: "具身智能", chapter: "具身智能", definition: "强调智能体具有物理载体（身体），通过与真实物理环境的感知、行动和交互闭环产生智能的理论与技术，典型代表包括服务机器人、工业机器人和自动驾驶汽车。" }
+  { name: "具身智能", chapter: "具身智能", definition: "强调智能体具有物理载体（身体），通过与真实物理环境的感知、行动和交互闭环产生智能的理论与技术，典型代表包括服务机器人、工业机器人和自动驾驶汽车。" },
+  { name: "图灵机", chapter: "计算机基础", definition: "图灵提出的抽象计算模型，按本课程测验口径由一条无限长的纸带、一个读写头、一套控制规则表和一个状态寄存器四部分组成（部分教材把控制规则表归为控制器），可模拟任何可计算过程。" },
+  { name: "机内码", chapter: "计算机基础", definition: "汉字在计算机内部进行传输、处理和存储时统一使用的编码，由汉字国标码加上 8080H 得到，通过最高位为 1 与西文字符 ASCII 码区分。" },
+  { name: "区位码", chapter: "计算机基础", definition: "以两位十进制区号加两位十进制位号表示汉字位置的编码（如 1706 表示第 17 区第 06 位）。换算方法：区号、位号分别转十六进制，再加 2020H 得国标码，再加 8080H 得机内码。" }
 ].map(function (t, i) {
   return {
     id: "cs-term-" + String(i + 1).padStart(3, "0"),
@@ -473,7 +495,9 @@ const notes = [
   { id: "cs-note-5", kind: "textbook", chapter: "人工智能", title: "AI 三大学派、发展阶段与核心应用辨析", body: "AI 概念 20 世纪 50 年代提出（1956 达特茅斯会议）；三大学派：符号主义（规则表示与推理，如专家系统）｜连接主义（神经网络、深度学习）｜行为主义（智能体与环境交互反馈）——没有“结构主义”。1950 年图灵提出图灵测试。\nAI 目的是模拟、延伸、扩展人的智能（不是“超越”或“完全代替”）；弱人工智能只擅长特定任务。\n应用辨析：文字变语音=语音合成；语音变文字=语音识别；指纹/人脸/手写=模式识别；扫码解码本身不是 AI；感应门自动开=感测技术；电脑故障问答诊断=专家系统；2024 诺贝尔物理学奖得主为霍普菲尔德与辛顿。" },
   { id: "cs-note-6", kind: "memory", chapter: "大模型", title: "大语言模型：训练、架构、局限与伦理", body: "LLM 基于 Transformer 与深度学习，主要用海量未标注文本预训练（自监督），参数达数亿甚至更多。擅长翻译、问答、情感分析、文本分类、生成对话与辅助编程写作；纯文本 LLM 不擅长原生图像识别（图像识别是多模态/视觉模型强项），不能“完全理解并解释”一切，也会犯错产生幻觉。\n适应专业领域靠微调；减少偏见靠精选平衡训练数据；主要局限含常识推理不足、部署维护成本高；多语言挑战在文化背景与语言习惯差异。\n伦理题口径：虚假信息、隐私泄露、歧视性言论属于典型伦理问题；“能耗/能源消耗过大”在该课程口径里不算模型内容层伦理问题（故“不包括”选能耗）。治理措施选数据清理、伦理审查、提高透明度。" },
   { id: "cs-note-7", kind: "textbook", chapter: "具身智能", title: "具身智能闭环：感知 → 建模 → 决策规划 → 执行反馈", body: "核心定义：具有物理实体（身体），通过与物理环境交互产生智能（区别于纯服务器算法和聊天模型）。\n四环节分工：感知技术（摄像头/视觉、激光雷达、触觉/听觉传感器——不含路径规划、逻辑推理）→ 环境建模（形成世界内部表示，理解环境，支持长期决策，但不能完全消除不确定性）→ 决策与规划（路径选择、动作顺序、目标策略——判断下一步做什么）→ 动作执行与反馈控制（实时性高、修正误差、把决策变成稳定可控动作）。\n形态与场景：工业/服务机器人、自动驾驶车辆（线上虚拟客服不是！）。挑战：感知误差、环境复杂不可控、泛化不足、系统安全（不含文本语法、数据格式）。伦理核心：行为安全、事故与责任归属。" },
-  { id: "cs-note-8", kind: "textbook", chapter: "WPS 办公", title: "WPS 文字 / 演示 / 表格与智能办公高频考点", body: "WPS 文字：每页重复内容用页眉页脚；未满一页强制换页用插入分页符（Enter 只是换行）；Delete 删光标右侧字（Backspace 删左侧）；斜体/加粗在【开始】；撤销（Ctrl+Z）回退误操作；查找替换可改内容、字体格式和段落格式；文档标签可拖拽调顺序、可拖成独立窗口。\nWPS 演示：加文本框在【插入】；LOGO 统一加在【幻灯片母版】；换页效果（如线条）在【切换】，页内对象效果在【动画】；模板/大小/方向都可改；普通视图由幻灯片栏、大纲栏、备注栏组成；调顺序可拖缩略图/大纲移动/剪切粘贴。\nWPS 表格与智能办公：快速填充用右下角填充柄；A1:C3 共 9 格；选不相邻区域按 Ctrl；饼图看比例；降序选【数据-降序】；多人协作与权限在【分享设置-权限设置】；历史版本在【文件-历史记录-历史版本】；表单必填/多选数量在该题的【问题编辑】里设置，问题排序直接拖动。" }
+  { id: "cs-note-8", kind: "textbook", chapter: "WPS 办公", title: "WPS 文字 / 演示 / 表格与智能办公高频考点", body: "WPS 文字：每页重复内容用页眉页脚；未满一页强制换页用插入分页符（Enter 只是换行）；Delete 删光标右侧字（Backspace 删左侧）；斜体/加粗在【开始】；撤销（Ctrl+Z）回退误操作；查找替换可改内容、字体格式和段落格式；文档标签可拖拽调顺序、可拖成独立窗口。\nWPS 演示：加文本框在【插入】；LOGO 统一加在【幻灯片母版】；换页效果（如线条）在【切换】，页内对象效果在【动画】；模板/大小/方向都可改；普通视图由幻灯片栏、大纲栏、备注栏组成；调顺序可拖缩略图/大纲移动/剪切粘贴。\nWPS 表格与智能办公：快速填充用右下角填充柄；A1:C3 共 9 格；选不相邻区域按 Ctrl；饼图看比例；降序选【数据-降序】；多人协作与权限在【分享设置-权限设置】；历史版本在【文件-历史记录-历史版本】；表单必填/多选数量在该题的【问题编辑】里设置，问题排序直接拖动。" },
+  { id: "cs-note-9", kind: "textbook", chapter: "计算机基础", title: "图灵机四部分与计算机发展史高频人物/机型", body: "图灵机四部分（按本课程平台口径）：无限长纸带 + 读写头 + 一套控制规则表 + 状态寄存器（选项有“控制规则表”就选它，别被教材别名“控制器”干扰）。\n四代计算机：电子管（一代）→晶体管（二代）→中小规模集成电路（三代）→大/超大规模集成电路（四代）；微型计算机诞生于第四代（1971 年 Intel 4004 微处理器）。\n机型辨析：第一台通用电子数字计算机 ENIAC（1946，宾夕法尼亚大学）；“存储程序”概念相关 EDVAC；“神威·太湖之光”属于高性能计算机（超级计算机）；“功勋计算机”是 109 丙（注意 109 乙是首台自研大型晶体管通用机，别混淆）。" },
+  { id: "cs-note-10", kind: "memory", chapter: "计算机基础", title: "进制转换口诀与汉字三种码速算", body: "进制转换：二↔十六“4 位一组”（整数向高位左侧补 0、小数向末位右侧补 0，方向千万别反）；二↔八“3 位一组/一位拆三位”；十六→十“按权展开相加”（16²、16¹、16⁰）；十→二“凑 2 的幂（64+8+4+2+1）或除 2 取余倒排”。\n声音质量：采样频率越高 + 量化位数越高 → 保真度/质量越高。\n汉字编码链：区位码（区、位各自十转十六）→【+2020H】国标码 →【+8080H】机内码。分工：输入码管输入，机内码管内部传输处理存储，国标码管交换标准，字形码管显示打印。\n超星填空避坑：横线后若已印有 H 或 B，空里只填数值本身（如 36B.F4、3126、B1A6），绝不多加括号和单位字母；严格按说明不加多余前导 0 或尾随 0，字母用大写。" }
 ].map(function (n) { return Object.assign({ source: "课程原题考点速记", custom: false }, n); });
 
 const sources = SOURCES_META.map(function (s, i) {
@@ -499,9 +523,9 @@ const meta = {
   grade: "",
   major: "",
   profileText: "沛沛专属",
-  course: "计算机复习（大数据、机器学习、人工智能、大模型、具身智能、WPS）",
+  course: "计算机复习（计算机基础、数制与编码、大数据、机器学习、人工智能、大模型、具身智能、WPS）",
   scope: "超星专题作业原题（去重后按知识模块复习）",
-  textbook: "用户提供超星学习通作业原题",
+  textbook: "用户提供超星学习通作业/测验原题",
   target: 60,
   examDate: "",
   dailyQuestions: 20,
@@ -509,7 +533,7 @@ const meta = {
   version: dataVersion,
   dataStatus: "ready",
   dataStatusText: "已按学习通原题整理去重",
-  note: "多套模拟卷与专题原卷一一对应；专题8 末尾未发来的题目待补。"
+  note: "多套模拟卷与专题原卷一一对应；已补入专题1、专题2完整原卷，专题8 末尾未发来的题目待补。"
 };
 
 const data = {
@@ -584,6 +608,6 @@ console.log("CS DATA BUILT:", sortedItems.length, "唯一原题", "terms=" + ter
 console.log("模块分布:", JSON.stringify(byCh));
 console.log("dataVersion:", dataVersion);
 if (mergeNotes.length) {
-  console.log("专题11 答案校正记录:");
+  console.log("原作答与核定正确答案差异记录:");
   mergeNotes.forEach(function (s) { console.log(" -", s); });
 }

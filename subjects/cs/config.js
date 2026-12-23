@@ -16,9 +16,9 @@
     dataUrl: "subjects/cs/data.js",
     legacyKey: "",
     reportUrl: "",
-    dataVersion: "1.0.1",
-    hubTotal: 191,
-    stats: {"items":191,"source":191,"terms":39,"notes":8,"chapters":6,"mocks":7},
+    dataVersion: "1.0.2",
+    hubTotal: 206,
+    stats: {"items":206,"source":206,"terms":42,"notes":10,"chapters":7,"mocks":9},
     labels: {
       chapterTitle: "按模块刷题",
       chapterShort: "模块",
