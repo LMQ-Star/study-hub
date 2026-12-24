@@ -33,12 +33,14 @@ function webkitExe() {
 
   await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 120000 });
   await page.waitForSelector(".subject-card", { timeout: 60000 });
-  assert.strictEqual(await page.locator(".subject-card").count(), 2, "two subject cards");
+  assert.strictEqual(await page.locator(".subject-card").count(), 3, "three subject cards");
   const hubText = await page.locator("#main").innerText();
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("中国近现代史纲要"), "history card");
   assert(hubText.includes("人体解剖学"), "anatomy card");
-  assert(hubText.includes("3,197"), "hub anatomy full-bank total");
+  assert(hubText.includes("计算机"), "computer card");
+  assert(hubText.includes("726"), "hub anatomy total");
+  assert(hubText.includes("342"), "hub computer total");
 
   const sw = await page.evaluate(async () => {
     if (!("serviceWorker" in navigator)) return "unsupported";
@@ -66,7 +68,7 @@ function webkitExe() {
   await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 90000 });
   const historyText = await page.locator("#main").innerText();
   assert(historyText.includes("沛沛专属"), "history profile");
-  assert(historyText.includes("1,407") || historyText.includes("1407"), "history source count");
+  assert(historyText.includes("1,405") || historyText.includes("1405"), "history source count");
   await page.screenshot({ path: path.join(OUT, "live-history.png"), fullPage: true });
 
   await page.locator('[data-action="subjects"]').click();
@@ -76,14 +78,32 @@ function webkitExe() {
   await page.waitForSelector('[data-action="nav"][data-path="quiz"]', { timeout: 90000 });
   const anatomyText = await page.locator("#main").innerText();
   assert(anatomyText.includes("沛沛专属"), "anatomy profile");
-  assert(anatomyText.includes("347"), "anatomy source count");
+  assert(anatomyText.includes("342"), "anatomy source count");
   await page.screenshot({ path: path.join(OUT, "live-anatomy.png"), fullPage: true });
 
   await page.click('#tabbar [data-path="quiz"]');
   await page.waitForSelector('[data-action="start-all-bank"]', { timeout: 90000 });
   await page.screenshot({ path: path.join(OUT, "live-anatomy-practice.png"), fullPage: true });
 
+  // 计算机：确认 1—9 章与重点加练批次已部署
+  await page.goto(URL, { waitUntil: "domcontentloaded", timeout: 120000 });
+  await page.waitForSelector(".subject-card", { timeout: 90000 });
+  await page.locator(".subject-card").filter({ hasText: "计算机" }).click();
+  await page.waitForFunction(() => location.hash.includes("subject=cs"), { timeout: 90000 });
+  await page.waitForFunction(() => {
+    const t = window.__MH_TEST__;
+    return t && t.getSubject && t.getSubject() && t.getSubject().id === "cs" && t.getData() && t.getData().items.length === 342;
+  }, null, { timeout: 90000 });
+  const csLive = await page.evaluate(() => ({
+    items: window.__MH_TEST__.getData().items.length,
+    focus: window.__MH_TEST__.getData().items.filter((q) => q.importance).length,
+    chapters: window.__MH_TEST__.getSubject().stats.chapters
+  }));
+  assert.strictEqual(csLive.focus, 136, "live computer exam-focus pool");
+  assert.strictEqual(csLive.chapters, 9, "live computer chapters");
+  await page.screenshot({ path: path.join(OUT, "live-cs-focus.png"), fullPage: true });
+
   assert.strictEqual(errors.length, 0, "console/page errors: " + errors.join(" | "));
   await browser.close();
-  console.log("PASS live study-hub: hub=2 subjects, SW=" + sw + ", history=1407, anatomy=347");
+  console.log("PASS live study-hub: hub=3 subjects, SW=" + sw + ", history=1405, anatomy=342, cs=342, examFocus=136");
 })().catch((e) => { console.error("FAIL " + e.stack); process.exit(1); });
