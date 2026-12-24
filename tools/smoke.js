@@ -113,7 +113,7 @@ const server = http.createServer((req, res) => {
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("人体解剖学"), "anatomy card");
   assert(hubText.includes("计算机"), "cs card");
-  assert(hubText.includes("206"), "cs source total on hub");
+  assert(hubText.includes("282"), "cs total on hub");
   assert(hubText.includes("1,405"), "hub history denominator uses source count");
   assert(hubText.includes("726"), "hub anatomy denominator uses cleaned full bank");
   await page.screenshot({ path: path.join(OUT, "hub.png"), fullPage: true });

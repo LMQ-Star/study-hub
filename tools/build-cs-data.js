@@ -11,6 +11,7 @@ const ROOT = path.resolve(__dirname, "..");
 const { B1, B2, B3, B4 } = require(path.join(ROOT, "sources/cs/batches-1.js"));
 const { B5, B6, B7, B8 } = require(path.join(ROOT, "sources/cs/batches-2.js"));
 const { B9, B10 } = require(path.join(ROOT, "sources/cs/batches-3.js"));
+const { B11 } = require(path.join(ROOT, "sources/cs/batches-4.js"));
 
 const CS_EXAM_DATE = "2026-12-26"; // 用户确认：本周六（2026-12-26）考试
 
@@ -167,15 +168,20 @@ const FILL_EXP = new Map();
 FILL_LIST.forEach(function (pair) { FILL_EXP.set(normKey(pair[0]), pair[1]); });
 
 /* ---------------- 模块归类 ---------------- */
-function assignChapter(batchId, stem) {
-  if (batchId === "B1") return "信息与大数据";
+function assignChapter(batchId, stem, chapterName) {
+  // 严格按教材 1—9 章归类；B11 自带 chapter 字段
+  if (chapterName) return chapterName;
+  if (batchId === "B1") return "数据与大数据";
   if (batchId === "B5") return "WPS 办公";
-  if (batchId === "B6" || batchId === "B7") return "大模型";
+  if (batchId === "B6" || batchId === "B7") return "大语言模型";
   if (batchId === "B8") return "具身智能";
-  if (batchId === "B9" || batchId === "B10") return "计算机基础";
-  // B2 / B3 / B4：机器学习、大模型术语、人工智能基础
-  if (/大模型|大型模型/.test(stem)) return "大模型";
-  if (/监督学习|无监督|强化学习|聚类|分类|回归|深度学习|神经网络|支持向量机|过拟合|过度拟合|泛化|样本|机器学习|GPU|ChatGPT|chatGPT|Transformer|自动获取知识/.test(stem)) return "机器学习";
+  if (batchId === "B9") return "计算与思维变革";
+  if (batchId === "B10") return "信息数字化";
+  if (batchId === "B2" || batchId === "B3" || batchId === "B4") {
+    if (/大模型|大型模型|大语言模型|生成式|预训练|微调|提示词|幻觉|Transformer|ChatGPT|chatGPT|token|词元/i.test(stem)) return "大语言模型";
+    if (/监督学习|无监督|强化学习|聚类|分类|回归|深度学习|神经网络|支持向量机|过拟合|过度拟合|泛化|样本|机器学习|GPU|训练集|测试集|特征/i.test(stem)) return "机器学习";
+    return "人工智能";
+  }
   return "人工智能";
 }
 
@@ -203,7 +209,8 @@ const SOURCES_META = [
   { batchId: "B7", title: "超星学习通：专题11 - 大语言模型（36题，原卷；原页未附标准答案已核定）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=59135323&type=2" },
   { batchId: "B8", title: "超星学习通：专题12 - 具身智能（20题，原卷）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=59135357&type=2" },
   { batchId: "B9", title: "超星学习通章节测验：作业1-专题1 计算与思维方式变革（5题，满分100，截图成绩100分）", url: "" },
-  { batchId: "B10", title: "超星学习通章节测验：专题2 信息在计算机中的表示（10题，满分100，截图成绩80分；2处失分已核定正确答案）", url: "" }
+  { batchId: "B10", title: "超星学习通章节测验：专题2 信息在计算机中的表示（10题，满分100，截图成绩80分；2处失分已核定正确答案）", url: "" },
+  { batchId: "B11", title: "教材1—9章期末易考易错补充题（按老师2026-12-24发布的题型与范围编写，76题，非原卷）", url: "" }
 ];
 const BATCHES = [
   { batchId: "B1", list: B1, shortSrc: "信息与大数据作业" },
@@ -215,7 +222,8 @@ const BATCHES = [
   { batchId: "B7", list: B7, shortSrc: "专题11" },
   { batchId: "B8", list: B8, shortSrc: "专题12" },
   { batchId: "B9", list: B9, shortSrc: "专题1" },
-  { batchId: "B10", list: B10, shortSrc: "专题2" }
+  { batchId: "B10", list: B10, shortSrc: "专题2" },
+  { batchId: "B11", list: B11, shortSrc: "教材补充" }
 ];
 
 BATCHES.forEach(function (batch) {
@@ -238,7 +246,7 @@ BATCHES.forEach(function (batch) {
     const ansTexts = answerOptionTexts(type, options, ans);
     const key = normKey(stem);
     const officialExp = cleanExp(raw.exp);
-    const chapter = assignChapter(batch.batchId, stem);
+    const chapter = assignChapter(batch.batchId, stem, raw.chapter);
     const sourceTag = batch.shortSrc;
     const myAns = raw.my ? String(raw.my).trim().toUpperCase() : null;
     if (myAns && myAns !== ans) {
@@ -285,8 +293,8 @@ BATCHES.forEach(function (batch) {
       options: options,
       ans: ans,
       explanation: explanation,
-      source: "超星作业·" + sourceTag,
-      origin: "资料原题",
+      source: batch.batchId === "B11" ? "教材补充" : "超星作业·" + sourceTag,
+      origin: raw.origin || "资料原题",
       keywords: [],
       keywordFallback: false,
       accepted: Array.isArray(raw.accepted) ? raw.accepted.slice() : (type === "fill" ? [ans] : []),
@@ -294,7 +302,7 @@ BATCHES.forEach(function (batch) {
       material: "",
       materialSource: "",
       year: "",
-      importance: "",
+      importance: raw.importance || "",
       sourceTags: [sourceTag],
       hasOfficialExp: !!officialExp,
       origNo: batch.batchId + "-" + raw.n
@@ -311,7 +319,7 @@ if (conflicts.length) {
 }
 
 /* ---------------- 排序：按模块教学顺序 + ID 顺序（不改 ID） ---------------- */
-const MODULE_ORDER = ["计算机基础", "信息与大数据", "机器学习", "人工智能", "大模型", "具身智能", "WPS 办公"];
+const MODULE_ORDER = ["计算与思维变革", "信息数字化", "计算系统", "数据与大数据", "人工智能", "机器学习", "大语言模型", "具身智能", "WPS 办公"];
 const sortedItems = pool.slice().sort(function (a, b) {
   const ma = MODULE_ORDER.indexOf(a.chapter), mb = MODULE_ORDER.indexOf(b.chapter);
   if (ma !== mb) return ma - mb;
@@ -341,7 +349,10 @@ function filterByType(bid, type) {
   return out;
 }
 function assertUnique(items, label) {
-  if (new Set(items).size !== items.length) throw new Error(label + " 模拟卷内部有重复题 ID");
+  if (new Set(items).size !== items.length) {
+    const dup = items.filter(function (v, i) { return items.indexOf(v) !== i; });
+    throw new Error(label + " 模拟卷内部有重复题 ID: " + Array.from(new Set(dup)).join(", "));
+  }
 }
 
 const mocks = [
@@ -412,6 +423,24 @@ const mocks = [
       { name: "单项选择题", type: "single", perItem: 10, items: pickRange("B10", 1, 7) },
       { name: "填空题", type: "fill", perItem: 10, items: pickRange("B10", 8, 10) }
     ]
+  },
+  {
+    id: "cs-p10", title: "期末考试仿真卷（按最新题型与范围）", total: 100, pass: 60, suggestMinutes: 90,
+    sections: [
+      { name: "单项选择题（50题，每题1分）", type: "single", perItem: 1, items:
+        pickRange("B11", 1, 31).concat(
+          pickRange("B9", 1, 5),
+          pickRange("B10", 1, 7),
+          pickRange("B2", 3, 8),
+          pickRange("B3", 17, 17)
+        ) },
+      { name: "多项选择题（24题，每题1分）", type: "multi", perItem: 1, items:
+        pickRange("B11", 32, 48).concat(
+          pickRange("B3", 1, 1), pickRange("B3", 3, 5), pickRange("B3", 9, 11)
+        ) },
+      { name: "判断题（10题，每题1分）", type: "judge", perItem: 1, items: pickRange("B11", 49, 58) },
+      { name: "填空题（8题，每题2分）", type: "fill", perItem: 2, items: pickRange("B11", 66, 73) }
+    ]
   }
 ];
 const ITEM_MAP = new Map(sortedItems.map(function (q) { return [q.id, q]; }));
@@ -434,17 +463,17 @@ mocks.forEach(function (m) {
 
 /* ---------------- 名词解释词条与速记 ---------------- */
 const terms = [
-  { name: "数据库", chapter: "信息与大数据", definition: "长期存储在计算机内、有组织、可共享的数据集合。" },
-  { name: "数据库管理系统", aliases: ["DBMS"], chapter: "信息与大数据", definition: "用于建立、使用和维护数据库的系统软件（如 MySQL、Access 等），负责数据定义、操纵、安全与并发控制。注意区别于作为数据集合的“数据库”。" },
-  { name: "结构化数据", chapter: "信息与大数据", definition: "具有固定字段和行列结构的数据，典型代表是关系数据库中的二维数据表，便于用 SQL 查询。" },
-  { name: "非结构化数据", chapter: "信息与大数据", definition: "没有固定行列结构的数据，如普通文本、图片、音频、视频等，需要专门的解析与特征提取技术处理。" },
-  { name: "数据清洗", chapter: "信息与大数据", definition: "数据预处理的一环，指发现并纠正数据中的错误、缺失、不一致、重复或不相关数据，提高数据质量。" },
-  { name: "数据集成", chapter: "信息与大数据", definition: "数据预处理的一环，指将来自不同来源、不同格式的数据合并到一个统一、一致的数据集中。" },
-  { name: "数据转换", chapter: "信息与大数据", definition: "数据预处理的一环，指把数据转换为适合分析和建模的格式，包括数据类型转换、标准化和规范化。" },
-  { name: "数据脱敏", chapter: "信息与大数据", definition: "对手机号、身份证号等敏感数据进行隐藏、替换或变形处理（如中间几位用星号代替），保护个人隐私与数据安全。" },
-  { name: "数据可视化", chapter: "信息与大数据", definition: "利用图表、图形、仪表盘等直观视觉形式呈现数据与分析结果，帮助人们快速发现规律和趋势。" },
-  { name: "众包", chapter: "信息与大数据", definition: "一种把任务分发给大量普通网络用户或志愿者来完成、从而收集数据或解决问题的模式，如众包数据标注与路况上报。" },
-  { name: "信息茧房", chapter: "信息与大数据", definition: "在算法推荐和个人偏好筛选下，人们只接触符合自身兴趣的同质化信息，像被蚕茧包裹一样困在封闭信息环境中的现象。" },
+  { name: "数据库", chapter: "数据与大数据", definition: "长期存储在计算机内、有组织、可共享的数据集合。" },
+  { name: "数据库管理系统", aliases: ["DBMS"], chapter: "数据与大数据", definition: "用于建立、使用和维护数据库的系统软件（如 MySQL、Access 等），负责数据定义、操纵、安全与并发控制。注意区别于作为数据集合的“数据库”。" },
+  { name: "结构化数据", chapter: "数据与大数据", definition: "具有固定字段和行列结构的数据，典型代表是关系数据库中的二维数据表，便于用 SQL 查询。" },
+  { name: "非结构化数据", chapter: "数据与大数据", definition: "没有固定行列结构的数据，如普通文本、图片、音频、视频等，需要专门的解析与特征提取技术处理。" },
+  { name: "数据清洗", chapter: "数据与大数据", definition: "数据预处理的一环，指发现并纠正数据中的错误、缺失、不一致、重复或不相关数据，提高数据质量。" },
+  { name: "数据集成", chapter: "数据与大数据", definition: "数据预处理的一环，指将来自不同来源、不同格式的数据合并到一个统一、一致的数据集中。" },
+  { name: "数据转换", chapter: "数据与大数据", definition: "数据预处理的一环，指把数据转换为适合分析和建模的格式，包括数据类型转换、标准化和规范化。" },
+  { name: "数据脱敏", chapter: "数据与大数据", definition: "对手机号、身份证号等敏感数据进行隐藏、替换或变形处理（如中间几位用星号代替），保护个人隐私与数据安全。" },
+  { name: "数据可视化", chapter: "数据与大数据", definition: "利用图表、图形、仪表盘等直观视觉形式呈现数据与分析结果，帮助人们快速发现规律和趋势。" },
+  { name: "众包", chapter: "数据与大数据", definition: "一种把任务分发给大量普通网络用户或志愿者来完成、从而收集数据或解决问题的模式，如众包数据标注与路况上报。" },
+  { name: "信息茧房", chapter: "数据与大数据", definition: "在算法推荐和个人偏好筛选下，人们只接触符合自身兴趣的同质化信息，像被蚕茧包裹一样困在封闭信息环境中的现象。" },
   { name: "监督学习", chapter: "机器学习", definition: "利用带有已知标签的训练样本学习输入到输出的映射关系，主要用于分类（预测离散类别）和回归（预测连续数值）。" },
   { name: "无监督学习", chapter: "机器学习", definition: "不依赖人工标注标签，直接从无标签数据中发现内在结构和规律的机器学习方法，典型应用是聚类。" },
   { name: "强化学习", chapter: "机器学习", definition: "与监督学习、无监督学习并列的第三类学习方式：智能体在环境中通过不断试错，根据奖励和惩罚反馈调整策略以最大化长期收益。" },
@@ -467,15 +496,24 @@ const terms = [
   { name: "连接主义", chapter: "人工智能", definition: "人工智能三大流派之一，受生物神经元网络启发，主张通过神经元连接结构从数据中学习，典型代表是神经网络与深度学习。" },
   { name: "行为主义", chapter: "人工智能", definition: "人工智能三大流派之一（强调感知—行动），认为智能体通过与环境交互并根据反馈调整行为来展现智能。" },
   { name: "图灵测试", aliases: ["图灵测验"], chapter: "人工智能", definition: "图灵于 1950 年提出的判断机器是否表现出人类智能的经典测试（模仿游戏）：若提问者无法可靠区分对话对象是机器还是人，则认为机器通过了智能测试。" },
-  { name: "大语言模型", aliases: ["LLM", "大模型"], chapter: "大模型", definition: "基于深度学习（主要是 Transformer 架构）、用海量未标注文本数据预训练、参数量通常达数亿至千亿级的大模型，能理解和生成自然语言并执行翻译、问答、摘要、编程辅助等任务。" },
-  { name: "Transformer", aliases: ["变换器"], chapter: "大模型", definition: "当前主流大语言模型的核心神经网络架构，以自注意力机制为核心并配合位置编码处理词序，能高效并行处理长文本序列和长距离依赖。" },
-  { name: "自注意力机制", chapter: "大模型", definition: "Transformer 的核心机制，允许模型在处理序列中每个词时同时计算并关注序列中所有其他位置的重要程度，从而捕捉上下文语义关联。" },
-  { name: "位置编码", chapter: "大模型", definition: "Transformer 中向词嵌入向量注入位置信息的技术，弥补自注意力机制本身无法感知词语先后顺序的不足，是 Transformer 的关键技术之一。" },
-  { name: "微调", chapter: "大模型", definition: "在已预训练的大模型基础上，用特定领域或特定任务的数据继续训练并调整部分参数，使模型快速适应专业任务的方法。" },
+  { name: "大语言模型", aliases: ["LLM", "大模型"], chapter: "大语言模型", definition: "基于深度学习（主要是 Transformer 架构）、用海量未标注文本数据预训练、参数量通常达数亿至千亿级的大模型，能理解和生成自然语言并执行翻译、问答、摘要、编程辅助等任务。" },
+  { name: "Transformer", aliases: ["变换器"], chapter: "大语言模型", definition: "当前主流大语言模型的核心神经网络架构，以自注意力机制为核心并配合位置编码处理词序，能高效并行处理长文本序列和长距离依赖。" },
+  { name: "自注意力机制", chapter: "大语言模型", definition: "Transformer 的核心机制，允许模型在处理序列中每个词时同时计算并关注序列中所有其他位置的重要程度，从而捕捉上下文语义关联。" },
+  { name: "位置编码", chapter: "大语言模型", definition: "Transformer 中向词嵌入向量注入位置信息的技术，弥补自注意力机制本身无法感知词语先后顺序的不足，是 Transformer 的关键技术之一。" },
+  { name: "微调", chapter: "大语言模型", definition: "在已预训练的大模型基础上，用特定领域或特定任务的数据继续训练并调整部分参数，使模型快速适应专业任务的方法。" },
   { name: "具身智能", chapter: "具身智能", definition: "强调智能体具有物理载体（身体），通过与真实物理环境的感知、行动和交互闭环产生智能的理论与技术，典型代表包括服务机器人、工业机器人和自动驾驶汽车。" },
-  { name: "图灵机", chapter: "计算机基础", definition: "图灵提出的抽象计算模型，按本课程测验口径由一条无限长的纸带、一个读写头、一套控制规则表和一个状态寄存器四部分组成（部分教材把控制规则表归为控制器），可模拟任何可计算过程。" },
-  { name: "机内码", chapter: "计算机基础", definition: "汉字在计算机内部进行传输、处理和存储时统一使用的编码，由汉字国标码加上 8080H 得到，通过最高位为 1 与西文字符 ASCII 码区分。" },
-  { name: "区位码", chapter: "计算机基础", definition: "以两位十进制区号加两位十进制位号表示汉字位置的编码（如 1706 表示第 17 区第 06 位）。换算方法：区号、位号分别转十六进制，再加 2020H 得国标码，再加 8080H 得机内码。" }
+  { name: "图灵机", chapter: "计算与思维变革", definition: "图灵提出的抽象计算模型，按本课程测验口径由一条无限长的纸带、一个读写头、一套控制规则表和一个状态寄存器四部分组成（部分教材把控制规则表归为控制器），可模拟任何可计算过程。" },
+  { name: "机内码", chapter: "信息数字化", definition: "汉字在计算机内部进行传输、处理和存储时统一使用的编码，由汉字国标码加上 8080H 得到，通过最高位为 1 与西文字符 ASCII 码区分。" },
+  { name: "区位码", chapter: "信息数字化", definition: "以两位十进制区号加两位十进制位号表示汉字位置的编码（如 1706 表示第 17 区第 06 位）。换算方法：区号、位号分别转十六进制，再加 2020H 得国标码，再加 8080H 得机内码。" },
+  { name: "计算思维", chapter: "计算与思维变革", definition: "运用计算机科学的基础概念和方法（如抽象、分解、模式识别、算法设计）求解问题、设计系统以及理解人类行为的思维方式，不等于编程。" },
+  { name: "存储程序", chapter: "计算系统", definition: "冯·诺依曼结构的核心思想：把程序和数据以二进制形式存放在同一存储器中，计算机自动按地址逐条取出指令并执行。" },
+  { name: "冯·诺依曼结构", chapter: "计算系统", definition: "计算机由运算器、控制器、存储器、输入设备和输出设备五部分组成，核心思想是“存储程序”和“程序控制”。" },
+  { name: "编译程序", chapter: "计算系统", definition: "把高级语言源程序整体翻译成目标程序（通常为机器语言）后再执行的翻译程序；与逐句翻译并立即执行的解释程序相区别。" },
+  { name: "操作系统", chapter: "计算系统", definition: "管理计算机硬件和软件资源、为用户提供操作界面和运行环境的基础系统软件，常见的有 Windows、Linux、Android 等。" },
+  { name: "像素", chapter: "信息数字化", definition: "数字图像中最小的组成单位；图像由像素矩阵组成，每个像素的颜色常用 RGB 三个分量表示。" },
+  { name: "补码", chapter: "信息数字化", definition: "有符号整数的一种机器编码：正数的补码与原码相同，负数由反码加 1 得到；可以把减法转化为加法，并统一零的表示。" },
+  { name: "寻址空间", chapter: "计算系统", definition: "CPU 通过地址能够直接访问的存储单元范围；n 位地址总线最多可寻址 2ⁿ 个地址，按字节编址时可寻址 2ⁿ 字节。" },
+  { name: "采样频率", chapter: "信息数字化", definition: "每秒对连续声音信号采样的次数，单位为 Hz；采样频率越高，声音的时间分辨率越高，数据量也越大。" }
 ].map(function (t, i) {
   return {
     id: "cs-term-" + String(i + 1).padStart(3, "0"),
@@ -490,16 +528,17 @@ const terms = [
 });
 
 const notes = [
-  { id: "cs-note-1", kind: "textbook", chapter: "信息与大数据", title: "数据、信息、大数据 4V 与三次信息化浪潮", body: "1. 数据是信息的载体和表现形式（符号、文字、数字、语音、图像、视频等）。数据库是长期存储在计算机内、有组织、可共享的数据集合。\n2. 大数据 4V 特征：数据量大（Volume）、数据多样性/种类多（Variety，含结构化、半结构化、非结构化数据）、处理速度快（Velocity）、价值密度低（Value）。“价值密度高”不是大数据特征。\n3. 三次信息化浪潮：第一次个人计算机普及，第二次互联网广泛应用，第三次物联网、云计算和大数据技术兴起。云计算提供存储与算力底座，大数据提供价值挖掘，物联网提供数据来源，三者相辅相成。" },
-  { id: "cs-note-2", kind: "memory", chapter: "信息与大数据", title: "数据预处理四兄弟与大数据三大思维", body: "数据预处理四兄弟：清洗（去错纠错）｜集成（多源合并）｜转换（格式规范化/标准化）｜脱敏（隐私打码如手机号打星）。最先进行的环节是数据采集与预处理；技术核心环节是数据分析；结果直观呈现靠数据可视化。\n大数据三大思维：总体思维（样本→总体）、容错思维（精确→容错）、相关思维（因果→相关）——注意不选“因果思维”。\n信息茧房：困在同质化信息里导致偏见、价值观偏颇、社会隔离（不含直接隐私泄露）；破解靠开放心态、批判性验证、多元阅读、跨背景交流。" },
+  { id: "cs-note-1", kind: "textbook", chapter: "数据与大数据", title: "数据、信息、大数据 4V 与三次信息化浪潮", body: "1. 数据是信息的载体和表现形式（符号、文字、数字、语音、图像、视频等）。数据库是长期存储在计算机内、有组织、可共享的数据集合。\n2. 大数据 4V 特征：数据量大（Volume）、数据多样性/种类多（Variety，含结构化、半结构化、非结构化数据）、处理速度快（Velocity）、价值密度低（Value）。“价值密度高”不是大数据特征。\n3. 三次信息化浪潮：第一次个人计算机普及，第二次互联网广泛应用，第三次物联网、云计算和大数据技术兴起。云计算提供存储与算力底座，大数据提供价值挖掘，物联网提供数据来源，三者相辅相成。" },
+  { id: "cs-note-2", kind: "memory", chapter: "数据与大数据", title: "数据预处理四兄弟与大数据三大思维", body: "数据预处理四兄弟：清洗（去错纠错）｜集成（多源合并）｜转换（格式规范化/标准化）｜脱敏（隐私打码如手机号打星）。最先进行的环节是数据采集与预处理；技术核心环节是数据分析；结果直观呈现靠数据可视化。\n大数据三大思维：总体思维（样本→总体）、容错思维（精确→容错）、相关思维（因果→相关）——注意不选“因果思维”。\n信息茧房：困在同质化信息里导致偏见、价值观偏颇、社会隔离（不含直接隐私泄露）；破解靠开放心态、批判性验证、多元阅读、跨背景交流。" },
   { id: "cs-note-3", kind: "textbook", chapter: "机器学习", title: "监督 / 无监督 / 强化学习与分类 / 回归 / 聚类", body: "监督学习（要标签）：分类预测离散类别（垃圾邮件、情感分析、是否患病），回归预测连续数值（房价、销量、费用、康复天数）。\n无监督学习（不要标签）：主要用于聚类（按相似性自动分组，如顾客分群、药物效果分组）。\n强化学习：通过与环境交互试错、按奖励和惩罚学习，是与监督/无监督并列的独立第三类（不属于无监督！）。\n深度学习 = 多层神经网络；三大组成层为输入层、隐藏层、输出层。NN/CNN/RNN 属于深度学习，SVM 属于统计学习。GPU 因海量并行核心适合深度学习。" },
   { id: "cs-note-4", kind: "memory", chapter: "机器学习", title: "样本、特征、过拟合与 Transformer", body: "样本通常由特征（量化数值属性）+ 标签组成。训练集表现好但新数据泛化差 = 过拟合；模型太简单训练集都学不好 = 欠拟合。训练集/测试集划分是常规流程不是“挑战缺陷”。\n生成式 AI（ChatGPT、文心一言、智谱清言等）主流采用 Transformer（变换器）模型，靠自注意力机制处理长距离依赖，不再主要依赖传统 RNN/LSTM/GRU。大模型需海量未标注文本数据预训练（数据质量与规模影响泛化）。" },
   { id: "cs-note-5", kind: "textbook", chapter: "人工智能", title: "AI 三大学派、发展阶段与核心应用辨析", body: "AI 概念 20 世纪 50 年代提出（1956 达特茅斯会议）；三大学派：符号主义（规则表示与推理，如专家系统）｜连接主义（神经网络、深度学习）｜行为主义（智能体与环境交互反馈）——没有“结构主义”。1950 年图灵提出图灵测试。\nAI 目的是模拟、延伸、扩展人的智能（不是“超越”或“完全代替”）；弱人工智能只擅长特定任务。\n应用辨析：文字变语音=语音合成；语音变文字=语音识别；指纹/人脸/手写=模式识别；扫码解码本身不是 AI；感应门自动开=感测技术；电脑故障问答诊断=专家系统；2024 诺贝尔物理学奖得主为霍普菲尔德与辛顿。" },
-  { id: "cs-note-6", kind: "memory", chapter: "大模型", title: "大语言模型：训练、架构、局限与伦理", body: "LLM 基于 Transformer 与深度学习，主要用海量未标注文本预训练（自监督），参数达数亿甚至更多。擅长翻译、问答、情感分析、文本分类、生成对话与辅助编程写作；纯文本 LLM 不擅长原生图像识别（图像识别是多模态/视觉模型强项），不能“完全理解并解释”一切，也会犯错产生幻觉。\n适应专业领域靠微调；减少偏见靠精选平衡训练数据；主要局限含常识推理不足、部署维护成本高；多语言挑战在文化背景与语言习惯差异。\n伦理题口径：虚假信息、隐私泄露、歧视性言论属于典型伦理问题；“能耗/能源消耗过大”在该课程口径里不算模型内容层伦理问题（故“不包括”选能耗）。治理措施选数据清理、伦理审查、提高透明度。" },
+  { id: "cs-note-6", kind: "memory", chapter: "大语言模型", title: "大语言模型：训练、架构、局限与伦理", body: "LLM 基于 Transformer 与深度学习，主要用海量未标注文本预训练（自监督），参数达数亿甚至更多。擅长翻译、问答、情感分析、文本分类、生成对话与辅助编程写作；纯文本 LLM 不擅长原生图像识别（图像识别是多模态/视觉模型强项），不能“完全理解并解释”一切，也会犯错产生幻觉。\n适应专业领域靠微调；减少偏见靠精选平衡训练数据；主要局限含常识推理不足、部署维护成本高；多语言挑战在文化背景与语言习惯差异。\n伦理题口径：虚假信息、隐私泄露、歧视性言论属于典型伦理问题；“能耗/能源消耗过大”在该课程口径里不算模型内容层伦理问题（故“不包括”选能耗）。治理措施选数据清理、伦理审查、提高透明度。" },
   { id: "cs-note-7", kind: "textbook", chapter: "具身智能", title: "具身智能闭环：感知 → 建模 → 决策规划 → 执行反馈", body: "核心定义：具有物理实体（身体），通过与物理环境交互产生智能（区别于纯服务器算法和聊天模型）。\n四环节分工：感知技术（摄像头/视觉、激光雷达、触觉/听觉传感器——不含路径规划、逻辑推理）→ 环境建模（形成世界内部表示，理解环境，支持长期决策，但不能完全消除不确定性）→ 决策与规划（路径选择、动作顺序、目标策略——判断下一步做什么）→ 动作执行与反馈控制（实时性高、修正误差、把决策变成稳定可控动作）。\n形态与场景：工业/服务机器人、自动驾驶车辆（线上虚拟客服不是！）。挑战：感知误差、环境复杂不可控、泛化不足、系统安全（不含文本语法、数据格式）。伦理核心：行为安全、事故与责任归属。" },
   { id: "cs-note-8", kind: "textbook", chapter: "WPS 办公", title: "WPS 文字 / 演示 / 表格与智能办公高频考点", body: "WPS 文字：每页重复内容用页眉页脚；未满一页强制换页用插入分页符（Enter 只是换行）；Delete 删光标右侧字（Backspace 删左侧）；斜体/加粗在【开始】；撤销（Ctrl+Z）回退误操作；查找替换可改内容、字体格式和段落格式；文档标签可拖拽调顺序、可拖成独立窗口。\nWPS 演示：加文本框在【插入】；LOGO 统一加在【幻灯片母版】；换页效果（如线条）在【切换】，页内对象效果在【动画】；模板/大小/方向都可改；普通视图由幻灯片栏、大纲栏、备注栏组成；调顺序可拖缩略图/大纲移动/剪切粘贴。\nWPS 表格与智能办公：快速填充用右下角填充柄；A1:C3 共 9 格；选不相邻区域按 Ctrl；饼图看比例；降序选【数据-降序】；多人协作与权限在【分享设置-权限设置】；历史版本在【文件-历史记录-历史版本】；表单必填/多选数量在该题的【问题编辑】里设置，问题排序直接拖动。" },
-  { id: "cs-note-9", kind: "textbook", chapter: "计算机基础", title: "图灵机四部分与计算机发展史高频人物/机型", body: "图灵机四部分（按本课程平台口径）：无限长纸带 + 读写头 + 一套控制规则表 + 状态寄存器（选项有“控制规则表”就选它，别被教材别名“控制器”干扰）。\n四代计算机：电子管（一代）→晶体管（二代）→中小规模集成电路（三代）→大/超大规模集成电路（四代）；微型计算机诞生于第四代（1971 年 Intel 4004 微处理器）。\n机型辨析：第一台通用电子数字计算机 ENIAC（1946，宾夕法尼亚大学）；“存储程序”概念相关 EDVAC；“神威·太湖之光”属于高性能计算机（超级计算机）；“功勋计算机”是 109 丙（注意 109 乙是首台自研大型晶体管通用机，别混淆）。" },
-  { id: "cs-note-10", kind: "memory", chapter: "计算机基础", title: "进制转换口诀与汉字三种码速算", body: "进制转换：二↔十六“4 位一组”（整数向高位左侧补 0、小数向末位右侧补 0，方向千万别反）；二↔八“3 位一组/一位拆三位”；十六→十“按权展开相加”（16²、16¹、16⁰）；十→二“凑 2 的幂（64+8+4+2+1）或除 2 取余倒排”。\n声音质量：采样频率越高 + 量化位数越高 → 保真度/质量越高。\n汉字编码链：区位码（区、位各自十转十六）→【+2020H】国标码 →【+8080H】机内码。分工：输入码管输入，机内码管内部传输处理存储，国标码管交换标准，字形码管显示打印。\n超星填空避坑：横线后若已印有 H 或 B，空里只填数值本身（如 36B.F4、3126、B1A6），绝不多加括号和单位字母；严格按说明不加多余前导 0 或尾随 0，字母用大写。" }
+  { id: "cs-note-9", kind: "textbook", chapter: "计算与思维变革", title: "图灵机四部分与计算机发展史高频人物/机型", body: "图灵机四部分（按本课程平台口径）：无限长纸带 + 读写头 + 一套控制规则表 + 状态寄存器（选项有“控制规则表”就选它，别被教材别名“控制器”干扰）。\n四代计算机：电子管（一代）→晶体管（二代）→中小规模集成电路（三代）→大/超大规模集成电路（四代）；微型计算机诞生于第四代（1971 年 Intel 4004 微处理器）。\n机型辨析：第一台通用电子数字计算机 ENIAC（1946，宾夕法尼亚大学）；“存储程序”概念相关 EDVAC；“神威·太湖之光”属于高性能计算机（超级计算机）；“功勋计算机”是 109 丙（注意 109 乙是首台自研大型晶体管通用机，别混淆）。" },
+  { id: "cs-note-10", kind: "memory", chapter: "信息数字化", title: "进制转换口诀与汉字三种码速算", body: "进制转换：二↔十六“4 位一组”（整数向高位左侧补 0、小数向末位右侧补 0，方向千万别反）；二↔八“3 位一组/一位拆三位”；十六→十“按权展开相加”（16²、16¹、16⁰）；十→二“凑 2 的幂（64+8+4+2+1）或除 2 取余倒排”。\n声音质量：采样频率越高 + 量化位数越高 → 保真度/质量越高。\n汉字编码链：区位码（区、位各自十转十六）→【+2020H】国标码 →【+8080H】机内码。分工：输入码管输入，机内码管内部传输处理存储，国标码管交换标准，字形码管显示打印。\n超星填空避坑：横线后若已印有 H 或 B，空里只填数值本身（如 36B.F4、3126、B1A6），绝不多加括号和单位字母；严格按说明不加多余前导 0 或尾随 0，字母用大写。" },
+  { id: "cs-note-11", kind: "textbook", chapter: "计算系统", title: "冯·诺依曼结构、编译与解释、寻址空间", body: "冯·诺依曼结构五部分：运算器、控制器、存储器、输入设备、输出设备；核心思想是“存储程序、程序控制”。CPU 由运算器和控制器组成；内存（主存）与外存的区别：内存速度快、容量小、断电丢失，外存速度慢、容量大、断电不丢失。\n语言翻译：编译程序把高级语言整个源程序翻译成目标代码后再执行，执行时不再需要源程序或编译器；解释程序逐句翻译并立即执行，不生成独立的目标程序。\n寻址：按字节编址时，n 位地址总线的寻址空间为 2ⁿ 字节。32 位可寻址 2³² 字节 = 4 GB；16 位可寻址 2¹⁶ 字节 = 64 KB。注意区分地址总线位数与数据总线位数，数据总线决定一次读写的数据宽度。" }
 ].map(function (n) { return Object.assign({ source: "课程原题考点速记", custom: false }, n); });
 
 const sources = SOURCES_META.map(function (s, i) {
@@ -525,17 +564,17 @@ const meta = {
   grade: "",
   major: "",
   profileText: "沛沛专属",
-  course: "计算机复习（计算机基础、数制与编码、大数据、机器学习、人工智能、大模型、具身智能、WPS）",
-  scope: "超星专题作业原题（去重后按知识模块复习）",
-  textbook: "用户提供超星学习通作业/测验原题",
+  course: "《计算与人工智能通识》1—9 章复习（计算与思维变革、信息数字化、计算系统、数据与大数据、人工智能、机器学习、大语言模型、具身智能、智慧办公）",
+  scope: "教材 1—9 章：单选、多选、判断、填空（含计算）全覆盖",
+  textbook: "《计算与人工智能通识》李晓昀、万亚平主编，高等教育出版社；并结合学习通作业原题",
   target: 60,
   examDate: CS_EXAM_DATE,
   dailyQuestions: 20,
   dailyMinutes: 30,
   version: dataVersion,
   dataStatus: "ready",
-  dataStatusText: "已按学习通原题整理去重",
-  note: "多套模拟卷与专题原卷一一对应；已补入专题1、专题2完整原卷，专题8 末尾未发来的题目待补。"
+  dataStatusText: "已按教材 1—9 章补全，并按最新考试题型标注",
+  note: "按老师 12 月 23 日发布的考试范围整理：教材 1—9 章全覆盖，新增 76 道教材补充题，含易考易错标注和一张 100 分期末仿真卷。"
 };
 
 const data = {
@@ -584,8 +623,8 @@ const configJs = `/* 计算机 · 科目配置（由 tools/build-cs-data.js 同�
     hubTotal: ${stats.source},
     stats: ${JSON.stringify(stats)},
     labels: {
-      chapterTitle: "按模块刷题",
-      chapterShort: "模块",
+      chapterTitle: "按教材章节刷题",
+      chapterShort: "章节",
       notes: "教材过关",
       memory: "速记"
     },
@@ -597,7 +636,8 @@ const configJs = `/* 计算机 · 科目配置（由 tools/build-cs-data.js 同�
       allBank: false,
       timeline: false,
       compare: false,
-      cards: false
+      cards: false,
+      examFocus: true
     }
   };
 })();

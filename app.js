@@ -32,7 +32,7 @@
     short: "分点作答",
     material: "材料 + 设问"
   };
-  const ORIGINS = ["资料原题", "资料改写", "人工拓展", "自动拓展（资料）", "自动拓展（教材原文）", "自动拓展·资料", "自动拓展·教材原文", "拓展"];
+  const ORIGINS = ["资料原题", "资料改写", "人工拓展", "自动拓展（资料）", "自动拓展（教材原文）", "自动拓展·资料", "自动拓展·教材原文", "拓展", "教材补充"];
   const ROUTE_TABS = { home: "home", quiz: "quiz", notes: "notes", gallery: "notes", terms: "terms", stats: "me", wrong: "me", mock: "me", pomodoro: "me", data: "me", settings: "me", sources: "me" };
 
   let BASE_BANK = normalizeBank({});
@@ -874,7 +874,8 @@
     }
     return count;
   }
-  function sourceItems() { return DATA.items.filter(function (q) { return q.origin === "资料原题"; }); }
+  function sourceItems() { return DATA.items.filter(function (q) { return q.origin === "资料原题" || q.origin === "教材补充"; }); }
+  function examFocusItems() { return sourceItems().filter(function (q) { return !!q.importance; }); }
   function chapterNo(name) {
     const s = String(name || "");
     const digit = s.match(/^第\s*(\d+)\s*章/);
@@ -1866,6 +1867,7 @@
       const quickCount = Math.min(BATCH_SIZE, all.length);
       h += '<div class="mode-grid">' +
         modeCard("考前 " + quickCount + " 题", "冲", "start-quick") +
+        (ACTIVE_SUBJECT.features && ACTIVE_SUBJECT.features.examFocus && examFocusItems().length ? modeCard("易考易错 " + Math.min(BATCH_SIZE, examFocusItems().length) + " 题", "易", "start-exam-focus") : "") +
         (termGuessPool().length >= 4 ? modeCard("看释义猜名词", "猜", "start-term-guess") : "") +
         (ACTIVE_SUBJECT.features && ACTIVE_SUBJECT.features.allBank ? modeCard("全部题库", "库", "start-all-bank") : "") +
         '</div>';
@@ -1915,6 +1917,16 @@
     const ids = takeBatch(src).map(function (q) { return q.id; });
     SESSION = newSession(ids, "quick", "考前 " + ids.length + " 题", null);
     SESSION.poolTotal = src.length;
+    go("quiz");
+  }
+  function startExamFocus() {
+    const pool = examFocusItems();
+    if (!pool.length) { toast("还没有易考易错题"); return; }
+    const ordered = takeBatch(pool);
+    SESSION = newSession(ordered.map(function (q) { return q.id; }), "practice", "易考易错专项", null);
+    SESSION.practice = true;
+    SESSION.examFocus = true;
+    SESSION.poolTotal = pool.length;
     go("quiz");
   }
   function startAllBank() {
@@ -2229,6 +2241,13 @@
     h += '</div>';
     return h;
   }
+  function questionTagsHTML(q) {
+    if (!q) return "";
+    const tags = [];
+    if (q.importance) tags.push('<span class="q-tag imp">' + esc(q.importance) + '</span>');
+    if (q.origin === "教材补充") tags.push('<span class="q-tag src">教材补充</span>');
+    return tags.length ? '<div class="q-tags">' + tags.join("") + '</div>' : "";
+  }
   function renderQuiz() {
     if (!SESSION) return renderPracticeMenu();
     saveSession();
@@ -2254,6 +2273,7 @@
     h += '<div class="quiz-progress"><i style="width:' + pct(SESSION.index + (marked ? 1 : 0), total) + '%"></i></div>';
     h += quizPagerHTML(total);
     h += '<div class="q-card quiz-card ' + quizAnimClass() + '">';
+    h += questionTagsHTML(q);
     if (q.material) h += '<div class="q-material">' + ((q.noAnnotate || !marked) ? esc(q.material).replace(/\n/g, "<br>") : annotate(q.material)) + '</div>';
     h += '<div class="q-stem serif">' + ((q.noAnnotate || !marked) ? esc(displayStem(q)).replace(/\n/g, "<br>") : annotate(displayStem(q))) + '</div>';
     if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
@@ -2575,7 +2595,7 @@
       h += '<div class="section-head"><h2>本次错题</h2></div><div class="wrong-list">';
       wrongs.forEach(function (x) {
         const why = usefulExplanation(x.q);
-        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(displayStem(x.q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
+        h += '<div class="wrong-item">' + questionTagsHTML(x.q) + '<div class="wi-stem">' + annotate(displayStem(x.q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
       });
       h += '</div>';
     }
@@ -2584,6 +2604,7 @@
   }
   function sessionAgain() {
     if (SESSION.mode === "quick") { startQuick(); return; }
+    if (SESSION.examFocus) { startExamFocus(); return; }
     if (SESSION.mode === "termguess") { startTermGuess(); return; }
     if (SESSION.mode === "read") { startReadDrill(); return; }
     if (SESSION.mode === "wrong") { startWrong(); return; }
@@ -2872,7 +2893,7 @@
       h += '<div class="btn-row"><button class="btn primary" type="button" data-action="start-wrong">复习 ' + Math.min(list.length, BATCH_SIZE) + ' 道错题</button><button class="btn" type="button" data-action="nav" data-path="stats">看统计</button></div>';
       list.forEach(function (q) {
         const why = usefulExplanation(q);
-        h += '<div class="wrong-item">' +
+        h += '<div class="wrong-item">' + questionTagsHTML(q) +
           '<div class="wi-stem">' + annotate(displayStem(q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(q)) + '</div>' +
           (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') +
           '<div class="btn-row" style="margin-top:9px">' + aiButton(q, "问 AI：为什么选这个") + '<button class="btn tiny-btn" type="button" data-action="remove-wrong" data-id="' + escAttr(q.id) + '">移出错题本</button></div></div>';
@@ -2977,7 +2998,7 @@
         const maxEach = mockScoreFor(sec, q);
         const reveal = !taking;
         h += '<div class="mock-question">';
-        h += '<div class="q-meta">' + (reveal ? '<span class="pill ' + (ok === true ? "good" : (ok === false ? "bad" : "soft")) + '">' + (ok === true ? "正确" : (ok === false ? "错误" : "主观题")) + '</span>' : "") + '</div>';
+        h += '<div class="q-meta">' + questionTagsHTML(q) + (reveal ? '<span class="pill ' + (ok === true ? "good" : (ok === false ? "bad" : "soft")) + '">' + (ok === true ? "正确" : (ok === false ? "错误" : "主观题")) + '</span>' : "") + '</div>';
         if (q.material) h += '<div class="card2" style="margin-bottom:9px;font-size:12.5px;line-height:1.65">' + annotate(q.material) + '</div>';
         h += '<div class="q-stem serif" style="font-size:16px">' + annotate(displayStem(q)) + '</div>';
         if (["single", "multi", "judge"].indexOf(q.type) >= 0) {
@@ -3033,7 +3054,7 @@
       h += '<div class="section-head"><h2>错题回顾</h2></div><div class="wrong-list">';
       r.wrongList.forEach(function (x) {
         const why = usefulExplanation(x.q);
-        h += '<div class="wrong-item"><div class="wi-stem">' + annotate(displayStem(x.q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
+        h += '<div class="wrong-item">' + questionTagsHTML(x.q) + '<div class="wi-stem">' + annotate(displayStem(x.q)) + '</div><div class="wi-ans">答案：' + esc(correctAnswerText(x.q)) + '</div>' + (why ? '<div class="wi-why">' + annotate(why) + '</div>' : '') + keywordHTML(x.q) + '<div class="btn-row" style="margin-top:9px">' + aiButton(x.q, "问 AI：我为什么选错") + '</div></div>';
       });
       h += '</div>';
     }
@@ -3968,11 +3989,12 @@
   /* ---------------- 事件 ---------------- */
   function handleClick(e) {
     cancelAutoAdvance();
-    const termEl = e.target.closest('[data-action="term"]');
+    const optionBtn = e.target.closest('[data-action="opt"], [data-action="mock-opt"]');
+    const termEl = optionBtn ? null : e.target.closest('[data-action="term"]');
     if (termEl) { e.preventDefault(); openTerm(termEl.getAttribute("data-term")); return; }
-    const glossEl = e.target.closest('[data-action="gloss"]');
+    const glossEl = optionBtn ? null : e.target.closest('[data-action="gloss"]');
     if (glossEl) { e.preventDefault(); openGloss(glossEl.getAttribute("data-gloss")); return; }
-    const actEl = e.target.closest("[data-action]");
+    const actEl = optionBtn || e.target.closest("[data-action]");
     if (!actEl) return;
     const action = actEl.getAttribute("data-action");
     switch (action) {
@@ -3995,6 +4017,7 @@
       case "filter-reset": ui.filter = { type: "", period: "", chapter: "", topic: "", source: "" }; render(); break;
       case "start-practice": startPractice(); break;
       case "start-quick": startQuick(); break;
+      case "start-exam-focus": startExamFocus(); break;
       case "start-all-bank": startAllBank(); break;
       case "start-term-guess": startTermGuess(); break;
       case "start-read": startReadDrill(); break;
@@ -4311,7 +4334,7 @@
     },
     aiDefault: function () { return { endpoint: AI_DEFAULT.endpoint, model: AI_DEFAULT.model }; },
     getAIConfig: function () { return loadAIConfig(); },
-    getSession: function () { return SESSION ? JSON.parse(JSON.stringify({ ids: SESSION.ids, index: SESSION.index, mode: SESSION.mode, round: SESSION.round, done: SESSION.done, total: SESSION.total, correct: SESSION.correct })) : null; },
+    getSession: function () { return SESSION ? JSON.parse(JSON.stringify({ ids: SESSION.ids, index: SESSION.index, mode: SESSION.mode, title: SESSION.title, round: SESSION.round, done: SESSION.done, total: SESSION.total, correct: SESSION.correct, examFocus: !!SESSION.examFocus, practice: !!SESSION.practice })) : null; },
     getKeywords: function (id) { const q = DATA.items.find(function (x) { return x.id === id; }); return q ? termsForQuestion(q).map(function (x) { return { id: x.term.id, name: x.term.name, fallback: x.fallback, category: x.term.category }; }) : []; },
     getMSession: function () { return MSESSION ? JSON.parse(JSON.stringify({ phase: MSESSION.phase, result: MSESSION.result })) : null; },
     rebuild: function () { rebuildData(); render(); },

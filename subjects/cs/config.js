@@ -16,12 +16,12 @@
     dataUrl: "subjects/cs/data.js",
     legacyKey: "",
     reportUrl: "",
-    dataVersion: "1.0.3",
-    hubTotal: 206,
-    stats: {"items":206,"source":206,"terms":42,"notes":10,"chapters":7,"mocks":9},
+    dataVersion: "1.0.5",
+    hubTotal: 282,
+    stats: {"items":282,"source":282,"terms":51,"notes":11,"chapters":9,"mocks":10},
     labels: {
-      chapterTitle: "按模块刷题",
-      chapterShort: "模块",
+      chapterTitle: "按教材章节刷题",
+      chapterShort: "章节",
       notes: "教材过关",
       memory: "速记"
     },
@@ -33,7 +33,8 @@
       allBank: false,
       timeline: false,
       compare: false,
-      cards: false
+      cards: false,
+      examFocus: true
     }
   };
 })();

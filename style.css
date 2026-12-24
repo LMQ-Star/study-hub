@@ -1199,3 +1199,10 @@ body.hub-mode #tabbar { display: none; }
 .read-fig-slot { margin-top: 12px; }
 .read-fig-slot:empty { display: none; }
 
+/* 易考 / 易错 / 教材补充标签 */
+.q-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 9px; }
+.q-tag { display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 700; line-height: 1.5; white-space: nowrap; }
+.q-tag.imp { background: var(--gold-soft); color: var(--gold); }
+.q-tag.src { background: var(--accent-soft); color: var(--accent); }
+.q-meta .q-tags { margin: 0; }
+

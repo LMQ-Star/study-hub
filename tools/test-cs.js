@@ -1,6 +1,6 @@
 /* 计算机科目端到端测试（WebKit + 真实题库，不注入假题）：
  * 覆盖：三科目入口与隔离、首页无空入口、按模块刷题、单选/判断点选即判与答对自动跳题、
- * 错题入库、看题模式全量/按模块筛选、词条与速记、9 套模拟原卷开考与全对 100 分（含单空/多空填空自动判分与错题原答案复现）、移动端无横向溢出。
+ * 错题入库、看题模式全量/按章节筛选、词条与速记、10 套模拟卷开考与全对 100 分（含单空/多空填空自动判分与错题原答案复现）、移动端无横向溢出。
  */
 "use strict";
 const fs = require("fs");
@@ -9,7 +9,7 @@ const http = require("http");
 const assert = require("assert");
 let webkit;
 try { ({ webkit } = require("playwright-core")); }
-catch (e) { ({ webkit } = require(path.resolve(__dirname, "node_modules", "playwright-core"))); }
+catch (e) { ({ webkit } = require(path.resolve(__dirname, "..", "..", "modern-history-review", "node_modules", "playwright-core"))); }
 
 const ROOT = path.resolve(__dirname, "..");
 const OUT = path.join(ROOT, "test-results");
@@ -124,15 +124,15 @@ async function currentMockQuestions(page) {
 
     const t0 = Date.now();
     await page.locator(".subject-card").nth(2).click();
-    await page.waitForSelector('#main [data-chapter="信息与大数据"]', { timeout: 10000 });
+    await page.waitForSelector('#main [data-chapter="计算与思维变革"]', { timeout: 10000 });
     console.log("PASS 2 计算机科目秒开（耗时 " + (Date.now() - t0) + " ms）");
     assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "cs");
     assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.key), "studyhub:v1:cs", "cs storage key isolated");
 
     const homeText = await page.locator("#main").innerText();
     assert(homeText.includes("计算机刷题"), "cs brand shown");
-    assert(homeText.includes("按模块刷题"), "module brush label");
-    for (const m of ["计算机基础", "信息与大数据", "机器学习", "人工智能", "大模型", "具身智能", "WPS 办公"]) {
+    assert(homeText.includes("按教材章节刷题"), "chapter brush label");
+    for (const m of ["计算与思维变革", "信息数字化", "计算系统", "数据与大数据", "人工智能", "机器学习", "大语言模型", "具身智能", "WPS 办公"]) {
       assert(homeText.includes(m), "module card missing: " + m);
     }
     assert.strictEqual(await page.locator('#main [data-path="gallery"]').count(), 0, "cs hides empty gallery entry");
@@ -140,16 +140,35 @@ async function currentMockQuestions(page) {
     assert.strictEqual(await page.locator('#main [data-path="notes"]').count(), 1, "notes entry shown");
     assert.strictEqual(await page.locator('#main [data-path="terms"]').count(), 1, "terms entry shown");
     await assertNoOverflow(page, "cs home");
-    console.log("PASS 3 首页 7 大模块齐全，无空图库入口");
+    console.log("PASS 3 首页 9 大章节齐全，无空图库入口");
 
     await page.click('#tabbar [data-path="quiz"]');
     await page.waitForSelector('#main [data-action="start-chapter"]');
     const moduleBtns = await page.locator('#main [data-action="start-chapter"]').allInnerTexts();
-    assert.strictEqual(moduleBtns.length, 7, "quiz menu shows 7 module buttons: " + JSON.stringify(moduleBtns));
+    assert.strictEqual(moduleBtns.length, 9, "quiz menu shows 9 chapter buttons: " + JSON.stringify(moduleBtns));
     assert.strictEqual(await page.locator('#main [data-action="start-all-bank"]').count(), 0, "all-bank hidden for cs");
-    assert.strictEqual(await page.locator('#main [data-action="start-term-guess"]').count(), 1, "term-guess available with 42 terms");
+    assert.strictEqual(await page.locator('#main [data-action="start-term-guess"]').count(), 1, "term-guess available with 51 terms");
     assert((await page.locator('#main [data-action="start-quick"]').innerText()).includes("考前 20 题"), "quick 20 title");
     console.log("PASS 4 刷题菜单模块与功能开关正确");
+
+    assert.strictEqual(await page.locator('#main [data-action="start-exam-focus"]').count(), 1, "exam-focus entry shown");
+    await page.click('#main [data-action="start-exam-focus"]');
+    await page.waitForSelector('#main [data-action="opt"]');
+    const focusInfo = await page.evaluate(() => {
+      const sess = window.__MH_TEST__.getSession();
+      const q = window.__MH_TEST__.getItem(sess.ids[0]);
+      return { examFocus: !!sess.examFocus, length: sess.ids.length, importance: q.importance, tags: document.querySelectorAll("#main .q-tags").length };
+    });
+    assert.strictEqual(focusInfo.examFocus, true, "exam-focus mode flagged on session");
+    assert.strictEqual(focusInfo.length, 20, "exam-focus batch still has 20 questions");
+    assert(focusInfo.importance, "exam-focus question carries importance tag");
+    assert(focusInfo.tags > 0, "importance tag visible in quiz UI");
+    await page.screenshot({ path: path.join(OUT, "cs-exam-focus.png") });
+    await page.click('[data-action="exit-quiz"]');
+    await page.waitForSelector('[data-action="resume-session"]');
+    await page.click('#tabbar [data-path="quiz"]');
+    await page.waitForSelector('#main [data-action="start-chapter"]');
+    console.log("PASS 4b 易考易错专项进入 20 题批次，题目上的重要度标签正常显示");
 
     await page.click('#main [data-action="start-chapter"][data-chapter="WPS 办公"]');
     await page.waitForSelector('#main [data-action="opt"]');
@@ -194,22 +213,22 @@ async function currentMockQuestions(page) {
     await page.waitForSelector('[data-action="start-read"]');
     await page.click('[data-action="start-read"]');
     await page.waitForSelector(".read-item", { timeout: 5000 });
-    assert.strictEqual(await page.locator(".read-item").count(), 206, "read-all lists all 206 unique source questions");
+    assert.strictEqual(await page.locator(".read-item").count(), 282, "read-all lists all 282 unique source questions");
     assert.strictEqual(await page.locator('[data-action="read-know"], [data-action="self"]').count(), 0, "no forced self-grade buttons in read-all");
-    await page.click('[data-action="read-chapter"][data-value="计算机基础"]');
+    await page.click('[data-action="read-chapter"][data-value="计算与思维变革"]');
     await page.waitForTimeout(200);
-    assert.strictEqual(await page.locator(".read-item").count(), 15, "read filter Computer Basics shows 15");
+    assert.strictEqual(await page.locator(".read-item").count(), 11, "read filter Chapter 1 shows 11");
     await page.click('[data-action="read-chapter"][data-value="具身智能"]');
     await page.waitForTimeout(200);
-    assert.strictEqual(await page.locator(".read-item").count(), 20, "read filter Embodied AI shows 20");
+    assert.strictEqual(await page.locator(".read-item").count(), 26, "read filter Embodied AI shows 26");
     await assertNoOverflow(page, "cs read-all");
     await page.click('[data-action="read-exit"]');
     await page.waitForSelector('#main [data-action="start-chapter"]');
-    console.log("PASS 7 看题模式列出全部 206 道唯一原题、无强制自评、按模块筛选正常");
+    console.log("PASS 7 看题模式列出全部 282 道唯一题、无强制自评、按章节筛选正常");
 
     await page.click('#tabbar [data-path="terms"]');
     await page.waitForSelector(".term-item");
-    assert.strictEqual(await page.locator(".term-item").count(), 42, "42 terms listed");
+    assert.strictEqual(await page.locator(".term-item").count(), 51, "51 terms listed");
     await page.locator(".term-item").first().click();
     await page.waitForSelector('#termSheet:not([hidden])');
     await page.click("#termSheetClose");
@@ -218,13 +237,20 @@ async function currentMockQuestions(page) {
     const notesText = await page.locator("#main").innerText();
     assert(notesText.includes("教材过关") && notesText.includes("速记"), "notes tabs shown");
     assert(!notesText.includes("时间轴") && !notesText.includes("对比"), "timeline/compare hidden");
-    console.log("PASS 8 名词解释 42 词条弹窗与速记笔记正常");
+    console.log("PASS 8 名词解释 51 词条弹窗与速记笔记正常");
 
     await page.evaluate(() => { location.hash = "#/mock?subject=cs"; });
     await page.waitForSelector('[data-action="start-mock"]');
-    assert.strictEqual(await page.locator(".mock-card").count(), 9, "9 mock papers listed");
+    assert.strictEqual(await page.locator(".mock-card").count(), 10, "10 mock papers listed");
+    const finalMock = await page.evaluate(() => {
+      const data = window.__MH_TEST__.getData();
+      const m = data.mocks[data.mocks.length - 1];
+      return { title: m.title, total: m.total, sections: m.sections.map((s) => s.items.length) };
+    });
+    assert.deepStrictEqual(finalMock.sections, [50, 24, 10, 8], "final mock matches 50/24/10/8 question paper");
+    assert.strictEqual(finalMock.total, 100, "final mock is out of 100");
     await assertNoOverflow(page, "cs mock list");
-    console.log("PASS 9 模拟考页展示 9 套完整原卷");
+    console.log("PASS 9 模拟考页展示 10 套卷，末套为 50 单选/24 多选/10 判断/8 填空的 100 分仿真卷");
 
     // 第 1 套（30 题，单选每题 3.3 分）：故意答错第 1 题、其余全对 -> 100 - 3.3 = 96.7
     await page.locator('[data-action="start-mock"]').nth(0).click();
@@ -363,10 +389,10 @@ async function currentMockQuestions(page) {
     assert(!keys.includes("studyhub:v1:history") && !keys.includes("studyhub:v1:anatomy"), "cs activity never wrote history/anatomy keys");
 
     await page.evaluate(() => { location.hash = "#/home?subject=history"; });
-    await page.waitForSelector("#main .chapter-grid");
+    await page.waitForFunction(() => window.__MH_TEST__.getSubject() && window.__MH_TEST__.getSubject().id === "history");
     assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "history");
     await page.evaluate(() => { location.hash = "#/home?subject=anatomy"; });
-    await page.waitForSelector("#main .chapter-grid");
+    await page.waitForFunction(() => window.__MH_TEST__.getSubject() && window.__MH_TEST__.getSubject().id === "anatomy");
     assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "anatomy");
     console.log("PASS 17 三科切换与进度存储隔离正常");
 
