@@ -6,7 +6,7 @@ const ROOT = path.resolve(__dirname, "..");
 const SUBJECTS = [
   { id: "history", file: "subjects/history/data.js", items: 2018, source: 1405, terms: 513, notes: 54 },
   { id: "anatomy", file: "subjects/anatomy/data.js", items: 726, source: 342, terms: 245, notes: 210 },
-  { id: "cs", file: "subjects/cs/data.js", items: 282, source: 206, terms: 51, notes: 11 }
+  { id: "cs", file: "subjects/cs/data.js", items: 342, source: 206, terms: 51, notes: 11 }
 ];
 
 for (const spec of SUBJECTS) {

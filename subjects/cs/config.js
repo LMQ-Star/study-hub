@@ -16,9 +16,9 @@
     dataUrl: "subjects/cs/data.js",
     legacyKey: "",
     reportUrl: "",
-    dataVersion: "1.0.5",
-    hubTotal: 282,
-    stats: {"items":282,"source":282,"terms":51,"notes":11,"chapters":9,"mocks":10},
+    dataVersion: "1.0.6",
+    hubTotal: 342,
+    stats: {"items":342,"source":342,"terms":51,"notes":11,"chapters":9,"mocks":10},
     labels: {
       chapterTitle: "按教材章节刷题",
       chapterShort: "章节",

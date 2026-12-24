@@ -12,6 +12,7 @@ const { B1, B2, B3, B4 } = require(path.join(ROOT, "sources/cs/batches-1.js"));
 const { B5, B6, B7, B8 } = require(path.join(ROOT, "sources/cs/batches-2.js"));
 const { B9, B10 } = require(path.join(ROOT, "sources/cs/batches-3.js"));
 const { B11 } = require(path.join(ROOT, "sources/cs/batches-4.js"));
+const { B12 } = require(path.join(ROOT, "sources/cs/batches-5.js"));
 
 const CS_EXAM_DATE = "2026-12-26"; // 用户确认：本周六（2026-12-26）考试
 
@@ -210,7 +211,8 @@ const SOURCES_META = [
   { batchId: "B8", title: "超星学习通：专题12 - 具身智能（20题，原卷）", url: "https://stat2-ans.chaoxing.com/study-knowledge/ans?courseid=265510569&cpi=574720298&clazzid=157430723&ut=s&relationId=59135357&type=2" },
   { batchId: "B9", title: "超星学习通章节测验：作业1-专题1 计算与思维方式变革（5题，满分100，截图成绩100分）", url: "" },
   { batchId: "B10", title: "超星学习通章节测验：专题2 信息在计算机中的表示（10题，满分100，截图成绩80分；2处失分已核定正确答案）", url: "" },
-  { batchId: "B11", title: "教材1—9章期末易考易错补充题（按老师2026-12-24发布的题型与范围编写，76题，非原卷）", url: "" }
+  { batchId: "B11", title: "教材1—9章期末易考易错补充题（按老师2026-12-24发布的题型与范围编写，76题，非原卷）", url: "" },
+  { batchId: "B12", title: "重点考点加练（按最新考试范围继续编写，60题，覆盖计算、分类/回归、AI流派、大模型、具身智能等，非原卷）", url: "" }
 ];
 const BATCHES = [
   { batchId: "B1", list: B1, shortSrc: "信息与大数据作业" },
@@ -223,7 +225,8 @@ const BATCHES = [
   { batchId: "B8", list: B8, shortSrc: "专题12" },
   { batchId: "B9", list: B9, shortSrc: "专题1" },
   { batchId: "B10", list: B10, shortSrc: "专题2" },
-  { batchId: "B11", list: B11, shortSrc: "教材补充" }
+  { batchId: "B11", list: B11, shortSrc: "教材补充" },
+  { batchId: "B12", list: B12, shortSrc: "重点加练" }
 ];
 
 BATCHES.forEach(function (batch) {
@@ -293,7 +296,7 @@ BATCHES.forEach(function (batch) {
       options: options,
       ans: ans,
       explanation: explanation,
-      source: batch.batchId === "B11" ? "教材补充" : "超星作业·" + sourceTag,
+      source: raw.origin === "教材补充" ? "教材补充" : "超星作业·" + sourceTag,
       origin: raw.origin || "资料原题",
       keywords: [],
       keywordFallback: false,
@@ -573,8 +576,8 @@ const meta = {
   dailyMinutes: 30,
   version: dataVersion,
   dataStatus: "ready",
-  dataStatusText: "已按教材 1—9 章补全，并按最新考试题型标注",
-  note: "按老师 12 月 23 日发布的考试范围整理：教材 1—9 章全覆盖，新增 76 道教材补充题，含易考易错标注和一张 100 分期末仿真卷。"
+  dataStatusText: "已按教材 1—9 章补全，并按最新考试题型标注；重点考点加练已加入",
+  note: "按老师 12 月 23 日发布的考试范围整理：教材 1—9 章全覆盖，新增 136 道教材补充题（76+60），含易考易错标注、重点考点加练和一张 100 分期末仿真卷。"
 };
 
 const data = {

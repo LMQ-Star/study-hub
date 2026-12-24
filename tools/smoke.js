@@ -113,7 +113,7 @@ const server = http.createServer((req, res) => {
   assert(hubText.includes("沛沛专属"), "hub title");
   assert(hubText.includes("人体解剖学"), "anatomy card");
   assert(hubText.includes("计算机"), "cs card");
-  assert(hubText.includes("282"), "cs total on hub");
+  assert(hubText.includes("342"), "cs total on hub");
   assert(hubText.includes("1,405"), "hub history denominator uses source count");
   assert(hubText.includes("726"), "hub anatomy denominator uses cleaned full bank");
   await page.screenshot({ path: path.join(OUT, "hub.png"), fullPage: true });
@@ -339,6 +339,7 @@ const server = http.createServer((req, res) => {
   // 解剖教材页：无历史专属标签
   await page.click('#tabbar [data-path="notes"]');
   await page.waitForSelector("#main .page");
+  await page.waitForFunction(() => document.querySelector("#main").innerText.includes("教材过关"), null, { timeout: 5000 });
   const notesText = await page.locator("#main").innerText();
   assert(notesText.includes("教材过关"), "notes page");
   assert(!notesText.includes("时间轴"), "no timeline tab for anatomy");

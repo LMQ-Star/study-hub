@@ -128,6 +128,8 @@ async function currentMockQuestions(page) {
     console.log("PASS 2 计算机科目秒开（耗时 " + (Date.now() - t0) + " ms）");
     assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getSubject().id), "cs");
     assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.key), "studyhub:v1:cs", "cs storage key isolated");
+    assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getData().items.length), 342, "cs bank has 342 items");
+    assert.strictEqual(await page.evaluate(() => window.__MH_TEST__.getData().items.filter(function (q) { return q.importance; }).length), 136, "exam-focus pool has 136 items");
 
     const homeText = await page.locator("#main").innerText();
     assert(homeText.includes("计算机刷题"), "cs brand shown");
@@ -213,18 +215,18 @@ async function currentMockQuestions(page) {
     await page.waitForSelector('[data-action="start-read"]');
     await page.click('[data-action="start-read"]');
     await page.waitForSelector(".read-item", { timeout: 5000 });
-    assert.strictEqual(await page.locator(".read-item").count(), 282, "read-all lists all 282 unique source questions");
+    assert.strictEqual(await page.locator(".read-item").count(), 342, "read-all lists all 342 unique source questions");
     assert.strictEqual(await page.locator('[data-action="read-know"], [data-action="self"]').count(), 0, "no forced self-grade buttons in read-all");
     await page.click('[data-action="read-chapter"][data-value="计算与思维变革"]');
     await page.waitForTimeout(200);
     assert.strictEqual(await page.locator(".read-item").count(), 11, "read filter Chapter 1 shows 11");
     await page.click('[data-action="read-chapter"][data-value="具身智能"]');
     await page.waitForTimeout(200);
-    assert.strictEqual(await page.locator(".read-item").count(), 26, "read filter Embodied AI shows 26");
+    assert.strictEqual(await page.locator(".read-item").count(), 31, "read filter Embodied AI shows 31");
     await assertNoOverflow(page, "cs read-all");
     await page.click('[data-action="read-exit"]');
     await page.waitForSelector('#main [data-action="start-chapter"]');
-    console.log("PASS 7 看题模式列出全部 282 道唯一题、无强制自评、按章节筛选正常");
+    console.log("PASS 7 看题模式列出全部 342 道唯一题、无强制自评、按章节筛选正常");
 
     await page.click('#tabbar [data-path="terms"]');
     await page.waitForSelector(".term-item");
