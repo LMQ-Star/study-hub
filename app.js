@@ -3428,6 +3428,8 @@
     if (q.material) lines.push("材料：" + str(q.material));
     if (arr(q.options).length) lines.push("选项：\n" + q.options.map(function (o, i) { return String.fromCharCode(65 + i) + ". " + o; }).join("\n"));
     lines.push("正确答案：" + correctAnswerText(q));
+    const refExp = str(q.explanation || q.explain || "").trim();
+    if (refExp) lines.push("参考解析：" + refExp.slice(0, 700));
     const sel = selectedForAI(q.id);
     if (sel.length) lines.push("我的选择：" + sel.join("、"));
     const wasWrong = !sel.length && state && state.wrong && state.wrong[q.id];
@@ -3959,7 +3961,7 @@
     }, 400);
     function finishTimer() { clearTimeout(timer); clearInterval(ticker); }
     requestAI(cfg, [
-      { role: "system", content: "你是一位耐心、严谨的辅导老师，擅长把题目讲得通俗易懂。题目中给出的「正确答案」是题库标准答案，必须围绕它讲清为什么对、其他选项为什么不选，绝不能改选其他答案或否定给定答案。只解释题目本身，拿不准的背景细节（如具体人名、年份、研制单位）不要编造，不说空话。" },
+      { role: "system", content: "你是一位耐心、严谨的辅导老师，擅长把题目讲得通俗易懂。题目中给出的「正确答案」和「参考解析」是题库标准事实依据，讲解的概念、人物/型号与称号的对应关系必须严格以它们为准，绝不能改选其他答案，更不能把属于其他选项的头衔（如“第一台”“最早”等）张冠李戴到正确项上；参考解析未提及的背景细节若拿不准，宁可只讲核心区分点也不要编造具体人名、年份或头衔。" },
       { role: "user", content: aiPrompt(q) }
     ], controller ? controller.signal : undefined, function (text) {
       if (!aiContext || aiContext.seq !== seq) return;
