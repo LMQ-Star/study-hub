@@ -78,11 +78,64 @@
   <input id="filePack" type="file" accept="application/json,.json" hidden>
   <div id="toast" role="status" aria-live="polite"></div>
 
-  <script src="subjects/history/config.js"></script>
-  <script src="subjects/anatomy/config.js"></script>
-  <script src="subjects/cs/config.js"></script>
-  <script src="subjects/anatomy/glossary.js"></script>
-  <script src="subjects/registry.js"></script>
-  <script src="app.js?v=1.0.32"></script>
+  <script>
+  (function () {
+    var FILES = [
+      "subjects/history/config.js",
+      "subjects/anatomy/config.js",
+      "subjects/cs/config.js",
+      "subjects/anatomy/glossary.js",
+      "subjects/registry.js",
+      "app.js?v=1.0.33"
+    ];
+    var host = document.body || document.documentElement;
+    function setStatus(text) {
+      var m = document.getElementById("main");
+      if (!m) return;
+      var el = m.querySelector(".loading");
+      if (el) el.textContent = text;
+    }
+    function loadAt(idx, attempt) {
+      if (idx >= FILES.length) return;
+      var base = FILES[idx];
+      var src = attempt === 0 ? base : base + (base.indexOf("?") >= 0 ? "&" : "?") + "_r=" + attempt + "_" + Date.now();
+      var s = document.createElement("script");
+      s.src = src;
+      s.async = false;
+      var done = false;
+      var timer = setTimeout(function () {
+        if (done) return;
+        done = true;
+        try { s.parentNode && s.parentNode.removeChild(s); } catch (e) {}
+        retry(idx, attempt, s);
+      }, 12000);
+      function ok() {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        loadAt(idx + 1, 0);
+      }
+      s.onload = ok;
+      s.onerror = function () {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        try { s.parentNode && s.parentNode.removeChild(s); } catch (e) {}
+        retry(idx, attempt, s);
+      };
+      host.appendChild(s);
+    }
+    function retry(idx, attempt, oldNode) {
+      if (attempt >= 6) {
+        var m = document.getElementById("main");
+        if (m) m.innerHTML = '<div class="loading">网络暂时不稳定，题库还没加载完整。<br><button type="button" class="btn primary" style="margin-top:14px" onclick="location.reload()">点这里重新加载</button></div>';
+        return;
+      }
+      setStatus("网络有点波动，正在自动重试加载（第 " + (attempt + 1) + " 次）…");
+      setTimeout(function () { loadAt(idx, attempt + 1); }, 400 + attempt * 500);
+    }
+    loadAt(0, 0);
+  })();
+  </script>
 </body>
 </html>

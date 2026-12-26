@@ -534,6 +534,24 @@ const server = http.createServer((req, res) => {
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
 
+  // GitHub Pages 静态脚本偶发 503 时，index.html 内联加载器自动重试直至成功
+  const retryCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, serviceWorkers: "block" });
+  const retryPage = await retryCtx.newPage();
+  let csConfigFails = 0;
+  await retryPage.route("**/subjects/cs/config.js*", async (route) => {
+    csConfigFails++;
+    if (csConfigFails <= 2) {
+      await route.fulfill({ status: 503, headers: { "Content-Type": "text/plain" }, body: "Service Unavailable" });
+      return;
+    }
+    await route.continue();
+  });
+  await retryPage.goto(base, { waitUntil: "domcontentloaded" });
+  await retryPage.waitForSelector(".subject-card", { timeout: 20000 });
+  assert.strictEqual(await retryPage.locator(".subject-card").count(), 3, "page recovers after transient 503 on cs config.js");
+  assert(csConfigFails >= 3, "loader automatically retried failed config.js: " + csConfigFails);
+  await retryCtx.close();
+
   console.log("PASS study-hub smoke; screenshots in " + OUT);
   await browser.close();
   server.close();
