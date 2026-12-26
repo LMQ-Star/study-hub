@@ -7,9 +7,9 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const assert = require("assert");
-let webkit;
-try { ({ webkit } = require("playwright-core")); }
-catch (e) { ({ webkit } = require(path.resolve(__dirname, "..", "..", "modern-history-review", "node_modules", "playwright-core"))); }
+let webkit, chromium;
+try { ({ webkit, chromium } = require("playwright-core")); }
+catch (e) { ({ webkit, chromium } = require(path.resolve(__dirname, "..", "..", "modern-history-review", "node_modules", "playwright-core"))); }
 
 const ROOT = path.resolve(__dirname, "..");
 const OUT = path.join(ROOT, "test-results");
@@ -104,7 +104,10 @@ async function currentMockQuestions(page) {
   fs.mkdirSync(OUT, { recursive: true });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = "http://127.0.0.1:" + server.address().port + "/";
-  const browser = await webkit.launch({ headless: true, executablePath: webkitExe() });
+  const useChromium = process.env.USE_CHROMIUM === "1";
+  const browser = useChromium
+    ? await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXE || undefined, args: ["--no-sandbox"] })
+    : await webkit.launch({ headless: true, executablePath: webkitExe() });
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN",
     serviceWorkers: "block"

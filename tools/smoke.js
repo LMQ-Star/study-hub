@@ -3,9 +3,9 @@ const fs = require("fs");
 const path = require("path");
 const http = require("http");
 const assert = require("assert");
-let webkit;
-try { ({ webkit } = require("playwright-core")); }
-catch (e) { ({ webkit } = require(path.resolve(__dirname, "..", "..", "modern-history-review", "node_modules", "playwright-core"))); }
+let webkit, chromium;
+try { ({ webkit, chromium } = require("playwright-core")); }
+catch (e) { ({ webkit, chromium } = require(path.resolve(__dirname, "..", "..", "modern-history-review", "node_modules", "playwright-core"))); }
 
 const ROOT = path.resolve(__dirname, "..");
 const OUT = path.join(ROOT, "test-results");
@@ -43,7 +43,10 @@ const server = http.createServer((req, res) => {
   fs.mkdirSync(OUT, { recursive: true });
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const base = "http://127.0.0.1:" + server.address().port + "/";
-  const browser = await webkit.launch({ headless: true, executablePath: webkitExe() });
+  const useChromium = process.env.USE_CHROMIUM === "1";
+  const browser = useChromium
+    ? await chromium.launch({ headless: true, executablePath: process.env.CHROMIUM_EXE || undefined, args: ["--no-sandbox"] })
+    : await webkit.launch({ headless: true, executablePath: webkitExe() });
   const context = await browser.newContext({
     viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "zh-CN",
     serviceWorkers: "block"
@@ -58,12 +61,14 @@ const server = http.createServer((req, res) => {
   const chatRequests = [];
   let gistApiCalls = 0;
   let fallbackMode = false;
+  let queueTestMode = false;
+  let queueAttempts = 0;
   const corsHeaders = {
     "Access-Control-Allow-Origin": "*",
     "Access-Control-Allow-Headers": "Content-Type, Authorization",
     "Access-Control-Allow-Methods": "POST, OPTIONS"
   };
-  await page.route("**/v1/chat/completions", async (route) => {
+  await page.route(/\/openai(\?.*)?$|\/v1\/chat\/completions(\?.*)?$/, async (route) => {
     const req = route.request();
     const url = req.url();
     if (req.method() === "OPTIONS") {
@@ -73,6 +78,23 @@ const server = http.createServer((req, res) => {
     chatRequests.push({ url: url, fallback: fallbackMode });
     if (fallbackMode && !url.startsWith("http://127.0.0.1:8899/")) {
       await route.abort("failed");
+      return;
+    }
+    if (queueTestMode) {
+      queueAttempts++;
+      if (queueAttempts === 1) {
+        await route.fulfill({
+          status: 402,
+          headers: Object.assign({ "Content-Type": "application/json" }, corsHeaders),
+          body: JSON.stringify({ error: { message: "Free limit reached: 1 reply every 45 seconds per network. Please wait 1 seconds" } })
+        });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        headers: Object.assign({ "Content-Type": "application/json" }, corsHeaders),
+        body: JSON.stringify({ choices: [{ message: { content: "这是免费通道排队重试成功讲解：先看标准答案。" } }] })
+      });
       return;
     }
     const content = fallbackMode ? "本地 8899 回退测试讲解" : "这是免费额度的测试讲解：先看时间点。";
@@ -189,8 +211,8 @@ const server = http.createServer((req, res) => {
   await page.waitForSelector("#aiSheet:not([hidden])");
   await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("免费额度的测试讲解"));
   assert((await page.locator("#aiSheetBody").innerText()).includes("免费额度"), "AI default answer shown without key");
-  assert(gistApiCalls > 0, "default AI reads Gist API for latest tunnel");
-  assert(chatRequests.length === 1 && chatRequests[0].url === freshTunnelEndpoint, "default AI uses fresh Gist endpoint: " + JSON.stringify(chatRequests));
+  assert.strictEqual(gistApiCalls, 0, "cloud free AI does not depend on Gist tunnel discovery");
+  assert(chatRequests.length === 1 && chatRequests[0].url.indexOf("https://text.pollinations.ai/openai") === 0, "default AI calls cloud free endpoint directly: " + JSON.stringify(chatRequests));
   await page.click("#aiSheetClose");
   await page.click('[data-action="ask-ai"]');
   await page.waitForSelector("#aiSheet:not([hidden])");
@@ -338,8 +360,7 @@ const server = http.createServer((req, res) => {
 
   // 解剖教材页：无历史专属标签
   await page.click('#tabbar [data-path="notes"]');
-  await page.waitForSelector("#main .page");
-  await page.waitForFunction(() => document.querySelector("#main").innerText.includes("教材过关"), null, { timeout: 5000 });
+  await page.waitForFunction(() => location.hash.indexOf("notes") !== -1 && document.getElementById("main") && document.getElementById("main").innerText.includes("教材过关"), null, { timeout: 8000 });
   const notesText = await page.locator("#main").innerText();
   assert(notesText.includes("教材过关"), "notes page");
   assert(!notesText.includes("时间轴"), "no timeline tab for anatomy");
@@ -422,8 +443,8 @@ const server = http.createServer((req, res) => {
   assert.strictEqual(await page.locator('[data-action="save-ai"]').count(), 1, "AI settings form present");
   assert.strictEqual(await page.locator("#aiKey").getAttribute("type"), "password", "API key is masked");
   const freeDefault = await page.evaluate(() => window.__MH_TEST__.aiDefault());
-  assert(/^https:\/\/[a-z0-9-]+\.app\.lhr\.life\/v1\/chat\/completions$/.test(freeDefault.endpoint), "free default is localhost.run endpoint: " + freeDefault.endpoint);
-  assert.strictEqual(freeDefault.model, "dashscope-aliyuncs/deepseek-v4.1-flash-1214", "free default model constant");
+  assert(/^https:\/\/text\.pollinations\.ai\/openai$/.test(freeDefault.endpoint), "free default is cloud endpoint: " + freeDefault.endpoint);
+  assert.strictEqual(freeDefault.model, "openai", "free default model constant");
   const openSettings = async function () {
     await page.evaluate(() => { location.hash = "#/home?subject=anatomy"; });
     await page.waitForSelector("#main .hero");
@@ -433,20 +454,22 @@ const server = http.createServer((req, res) => {
   await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai"));
   await openSettings();
   assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), freeDefault.endpoint, "free default endpoint");
-  assert.strictEqual(await page.locator("#aiModel").inputValue(), "dashscope-aliyuncs/deepseek-v4.1-flash-1214", "free default model");
+  assert.strictEqual(await page.locator("#aiModel").inputValue(), "openai", "free default model");
   await page.screenshot({ path: path.join(OUT, "settings-ai.png"), fullPage: true });
 
-  // 旧匿名 Serveo 地址自动迁移，不破坏用户自定义 DeepSeek 配置
+  // 旧 Serveo / localhost.run / tunnelmole 隧道地址无 Key 时全部自动迁到云端免费默认，不破坏自定义配置
   for (const oldEndpoint of [
     "https://6432151ff2153197-49-93-87-137.serveousercontent.com/v1/chat/completions",
-    "https://aa6530ea6cf662dd-114-221-1-70.serveousercontent.com/v1/chat/completions"
+    "https://aa6530ea6cf662dd-114-221-1-70.serveousercontent.com/v1/chat/completions",
+    "https://8e3ee4ee32aa19.app.lhr.life/v1/chat/completions",
+    "https://5mktql-ip-114-221-1-71.tunnelmole.net/v1/chat/completions"
   ]) {
     await page.evaluate((ep) => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
       endpoint: ep, model: "dashscope-aliyuncs/deepseek-v4.1-flash-1214", key: ""
     })), oldEndpoint);
     await openSettings();
     assert.strictEqual(await page.locator("#aiEndpoint").inputValue(), freeDefault.endpoint, "legacy Serveo migrated: " + oldEndpoint);
-    assert.strictEqual(await page.locator("#aiModel").inputValue(), "dashscope-aliyuncs/deepseek-v4.1-flash-1214", "legacy Serveo model migrated");
+    assert.strictEqual(await page.locator("#aiModel").inputValue(), "openai", "legacy free model migrated");
     assert.strictEqual(await page.locator("#aiKey").inputValue(), "", "legacy Serveo key stays empty");
   }
   await page.evaluate(() => localStorage.setItem("studyhub:v1:ai", JSON.stringify({
@@ -488,28 +511,26 @@ const server = http.createServer((req, res) => {
   assert.strictEqual(new Set(rotation.flat()).size, 60, "next three batches rotate through 60 distinct questions");
   assert.strictEqual(rotation.flat().length, new Set(rotation.flat()).size, "no repeated question across consecutive batches");
 
-  // 公网失败时，电脑端回退到本机 127.0.0.1:8899
-  fallbackMode = true;
-  await page.evaluate(() => {
-    try {
-      Object.defineProperty(navigator, "userAgent", {
-        get: () => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
-        configurable: true
-      });
-    } catch (e) {}
-  });
+  // 免费云端首次触发 402 限流时，自动等待后重试成功，不弹红字报错、不依赖电脑开机
   await page.click('#tabbar [data-path="quiz"]');
   await page.waitForSelector(".chapter-btn");
   await page.click(".chapter-btn");
   await page.waitForSelector("#sessionClock");
-  await page.evaluate(() => localStorage.removeItem("studyhub:v1:ai-answers-v2"));
+  await page.evaluate(() => {
+    localStorage.removeItem("studyhub:v1:ai");
+    localStorage.removeItem("studyhub:v1:ai-answers-v2");
+  });
   await page.click('.option[data-key="A"]');
   if (await page.locator('[data-action="submit"]').count()) await page.click('[data-action="submit"]');
   await page.waitForSelector('[data-action="ask-ai"]');
+  queueTestMode = true;
+  const reqsBeforeQueue = chatRequests.length;
   await page.click('[data-action="ask-ai"]');
-  await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("本地 8899 回退"));
-  assert((await page.locator("#aiSheetBody").innerText()).includes("本地 8899 回退测试讲解"), "UI falls back to local ai-hub when public tunnel fails");
-  assert(chatRequests.some((r) => r.fallback && r.url === "http://127.0.0.1:8899/v1/chat/completions"), "fallback requested local 8899: " + JSON.stringify(chatRequests));
+  await page.waitForFunction(() => document.getElementById("aiSheetBody").textContent.includes("排队重试成功讲解"), null, { timeout: 20000 });
+  assert.strictEqual(queueAttempts, 2, "402 triggers one automatic wait-and-retry");
+  assert.strictEqual(chatRequests.length - reqsBeforeQueue, 2, "two cloud requests made during queue retry");
+  assert(chatRequests.slice(reqsBeforeQueue).every((r) => r.url.indexOf("https://text.pollinations.ai/openai") === 0), "queue retries stay on cloud free endpoint");
+  assert.strictEqual(await page.locator("#aiAnswerText.ai-error").count(), 0, "no error state after successful queue retry");
   await page.click("#aiSheetClose");
   await page.click('[data-action="exit-quiz"]');
 

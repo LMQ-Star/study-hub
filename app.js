@@ -68,9 +68,11 @@
   const AI_ANSWER_CACHE_KEY = "studyhub:v1:ai-answers-v2";
   const AI_META_TTL = 90 * 1000;
   const AI_CACHE_LIMIT = 120;
-  const AI_FREE_MODEL = "dashscope-aliyuncs/deepseek-v4.1-flash-1214";
+  const AI_FREE_MODEL = "openai";
+  const AI_LEGACY_TUNNEL_MODEL = "dashscope-aliyuncs/deepseek-v4.1-flash-1214";
   const AI_LEGACY_FREE_MODEL = "opencode-zen/deepseek-v4.1-flash-free";
-  const AI_DEFAULT = { endpoint: "https://8e3ee4ee32aa19.app.lhr.life/v1/chat/completions", model: AI_FREE_MODEL, key: "" };
+  // 默认走免 Key、支持浏览器跨域直连的云端免费通道，不再依赖任何个人电脑开机或临时隧道。
+  const AI_DEFAULT = { endpoint: "https://text.pollinations.ai/openai", model: AI_FREE_MODEL, key: "" };
   const AI_LEGACY_ENDPOINT = "https://api.deepseek.com/chat/completions";
   const AI_LOCAL_ENDPOINT = "http://127.0.0.1:8899/v1/chat/completions";
   const AI_GIST_ID = "aacfa442254b722d06b78f4ff05e5d86";
@@ -3314,12 +3316,14 @@
       const savedEndpoint = str(saved.endpoint).trim().replace(/\/+$/, "");
       const savedModel = str(saved.model).trim();
       const savedKey = str(saved.key).trim();
-      const oldDeepSeekDefault = savedEndpoint === AI_LEGACY_ENDPOINT && savedModel === "deepseek-chat" && !savedKey;
-      // 旧版匿名 Serveo 地址最多 10 分钟就会失效；没有自定义 Key 时直接迁回免费默认。
-      const legacyServeoDefault = isLegacyTunnelEndpoint(savedEndpoint) && !savedKey;
-      // 内置免费模型已升级为百炼 DeepSeek-V4.1-Flash-1214；旧的免费模型配置自动迁移。
-      const oldFreeDefault = savedModel === AI_LEGACY_FREE_MODEL && !savedKey && isAutoAIEndpoint(savedEndpoint);
-      if (oldDeepSeekDefault || legacyServeoDefault || oldFreeDefault) return Object.assign({}, AI_DEFAULT);
+      // 未填自定义 Key 时，旧隧道（lhr.life/tunnelmole/Serveo 等）、本机桥或已废弃免费模型的配置全部自动迁回云端免费默认。
+      // 旧的隧道和桥都指向特定电脑后端，电脑离线即不可用；用户自己填了 Key 的配置完整保留。
+      const legacyBridgeOrTunnel = isTunnelEndpoint(savedEndpoint) || isLegacyTunnelEndpoint(savedEndpoint) || savedEndpoint === AI_LOCAL_ENDPOINT;
+      const legacyFreeModel = savedModel === AI_LEGACY_FREE_MODEL || savedModel === AI_LEGACY_TUNNEL_MODEL;
+      const legacyDeepSeekNoKey = savedEndpoint === AI_LEGACY_ENDPOINT && savedModel === "deepseek-chat";
+      if (!savedKey && (!savedEndpoint || legacyBridgeOrTunnel || legacyFreeModel || legacyDeepSeekNoKey)) {
+        return Object.assign({}, AI_DEFAULT);
+      }
       return Object.assign({}, AI_DEFAULT, saved);
     } catch (e) { return Object.assign({}, AI_DEFAULT); }
   }
@@ -3347,7 +3351,7 @@
   }
   function isAutoAIEndpoint(value) {
     const v = str(value).trim().replace(/\/+$/, "");
-    return !v || v === AI_DEFAULT.endpoint || v === AI_LOCAL_ENDPOINT || isTunnelEndpoint(v);
+    return v === AI_LOCAL_ENDPOINT || isTunnelEndpoint(v);
   }
   function extractAIMeta(data) {
     if (!data || typeof data !== "object") return null;
@@ -3439,7 +3443,7 @@
       lines.push("请用通俗易懂的话解释：为什么选这个答案？不要复述题干，要讲清关键概念和其他选项为什么不对。");
     }
     lines.push("请严格按下面 5 个部分输出，用最有利于记忆的方式讲解。不要输出 Markdown 代码块、不要寒暄、不要展示思考过程：\n**🎯 一句话结论**：直接给正确答案 + 一句最核心的理由\n**🔗 顺一遍逻辑**：用“因为……所以……”讲清因果，再用一个生活化类比或画面帮助理解（2 句内）\n**⚖️ 对错对照**：客观题逐项写 A/B/C/D，每个选项单独一行，例如“A ✅ 关键词”和“B ❌ 错在……”；非客观题可省略这一栏\n**🧠 记忆钩子**：给一个口诀、对比或画面联想，尽量短、有节奏、好复述（不超过 2 句）\n**🔁 5 秒自测**：给一个遮住上面能自问自答的小问题，并附一句极简答案");
-    lines.push("说明：先讲人话再扣概念，不要复述题干；每个选项单独一行，错项只写最关键的错词；总字数控制在 220 字以内，像面对面讲题一样通俗、具体、有画面感。");
+    lines.push("说明：先讲人话再扣概念，不要复述题干；每个选项单独一行，错项只写最关键的错词；总字数控制在 260 字以内，像面对面讲题一样通俗、具体、有画面感。");
     return lines.join("\n\n");
   }
   function renderAIQuickCard(q) {
@@ -3665,13 +3669,48 @@
       return false;
     });
   }
-  function requestAI(cfg, messages, signal, onDelta) {
+  function isPollinationsEndpoint(value) {
+    const v = str(value).trim();
+    if (!/^https:\/\//i.test(v)) return false;
+    try { return /(^|\.)pollinations\.ai$/i.test(new URL(v).hostname); } catch (e) { return false; }
+  }
+  function aiFreeRetryWaitMs(err) {
+    const msg = String((err && err.message) || "");
+    if (!err || (err.name === "AbortError") || err.partial) return 0;
+    if (err.status === 402) {
+      if (!/limit|quota|Please wait|rate|free/i.test(msg)) return 0;
+      const m = /Please wait\s+(\d+)\s*seconds?/i.exec(msg);
+      if (m) return Math.min(Math.max((parseInt(m[1], 10) + 2) * 1000, 2500), 48000);
+      return 8000;
+    }
+    if (err.status === 429 || err.status === 500 || err.status === 502 || err.status === 503 || err.status === 504 || err.network) {
+      const m = /Please wait\s+(\d+)\s*seconds?/i.exec(msg);
+      if (m) return Math.min(Math.max((parseInt(m[1], 10) + 2) * 1000, 2500), 48000);
+      return 2500;
+    }
+    return 0;
+  }
+  function sleepAI(ms, signal) {
+    return new Promise(function (resolve, reject) {
+      const started = Date.now();
+      const timer = setInterval(function () {
+        if (signal && signal.aborted) {
+          clearInterval(timer);
+          const e = new Error("已取消"); e.name = "AbortError";
+          reject(e);
+          return;
+        }
+        if (Date.now() - started >= ms) { clearInterval(timer); resolve(); }
+      }, 150);
+    });
+  }
+  function requestAI(cfg, messages, signal, onDelta, onQueue) {
     const streaming = typeof onDelta === "function";
     let sawDelta = false;
-    function call(endpoint, model) {
+    function call(endpoint, model, forceNonStream) {
       sawDelta = false;
       // 免费公网隧道会按分片限速，逐段 SSE 反而比一次返回慢很多；本机/自定义接口仍保留流式。
-      const useStream = streaming && !isTunnelEndpoint(endpoint);
+      const useStream = streaming && !forceNonStream && !isTunnelEndpoint(endpoint);
       return fetch(endpoint, {
         method: "POST",
         headers: cfg.key ? { "Content-Type": "application/json", "Authorization": "Bearer " + cfg.key } : { "Content-Type": "application/json" },
@@ -3800,8 +3839,27 @@
           return localOk ? { endpoint: AI_LOCAL_ENDPOINT, model: configuredModel } : resolveAITarget(cfg, false);
         })
       : resolveAITarget(cfg, false);
+    function callWithFreeQueue(endpoint, model, attempt, forceNonStream) {
+      if (typeof onQueue === "function") onQueue(0);
+      return call(endpoint, model, forceNonStream).catch(function (err) {
+        if (signal && signal.aborted) throw err;
+        const freeCloud = !str(cfg.key).trim() && isPollinationsEndpoint(endpoint);
+        const maxAttempts = freeCloud ? 3 : 2;
+        if (attempt >= maxAttempts) throw err;
+        const waitMs = freeCloud
+          ? aiFreeRetryWaitMs(err)
+          : (err && !err.partial && (err.network || err.status === 502 || err.status === 503 || err.status === 504) ? 1500 : 0);
+        if (!waitMs) throw err;
+        if (typeof onQueue === "function" && waitMs >= 4000) onQueue(Math.ceil(waitMs / 1000));
+        const nextNonStream = forceNonStream || (freeCloud && attempt >= 1);
+        return sleepAI(waitMs, signal).then(function () {
+          return callWithFreeQueue(endpoint, model, attempt + 1, nextNonStream);
+        });
+      });
+    }
     return initialTarget.then(function (target) {
-      return call(target.endpoint, target.model).catch(function (err) {
+      return callWithFreeQueue(target.endpoint, target.model, 0, false).catch(function (err) {
+        if (signal && signal.aborted) throw err;
         if (!retryable(err)) throw err;
         if (!autoMode) return fallbackLocal(target.endpoint, target.model, err);
         return resolveAITarget(cfg, true).then(function (fresh) {
@@ -3874,6 +3932,7 @@
     aiAbort = controller;
     const startedAt = Date.now();
     let firstDelta = false;
+    let queueUntil = 0;
     const loading = document.createElement("span");
     loading.className = "ai-loading";
     const loadingText = document.createElement("span");
@@ -3884,26 +3943,33 @@
     loading.appendChild(loadingText);
     loading.appendChild(elapsedEl);
     answerEl.appendChild(loading);
-    const timer = setTimeout(function () { if (controller) controller.abort(); }, 60000);
+    const timer = setTimeout(function () { if (controller) controller.abort(); }, 180000);
     const ticker = setInterval(function () {
       if (!aiContext || aiContext.seq !== seq) return;
       const sec = Math.max(0, Math.round((Date.now() - startedAt) / 1000));
       elapsedEl.textContent = sec + "s";
       if (!firstDelta) {
-        if (sec < 4) loadingText.textContent = "正在连接 AI…";
+        if (queueUntil && Date.now() < queueUntil) {
+          const left = Math.max(1, Math.ceil((queueUntil - Date.now()) / 1000));
+          loadingText.textContent = "免费通道繁忙，约 " + left + " 秒后自动讲解（不用重复点）…";
+        } else if (sec < 4) loadingText.textContent = "正在连接 AI…";
         else if (sec < 10) loadingText.textContent = "老师正在思考…";
         else loadingText.textContent = "老师正在组织讲解，马上就好…";
       }
     }, 400);
     function finishTimer() { clearTimeout(timer); clearInterval(ticker); }
     requestAI(cfg, [
-      { role: "system", content: "你是一位耐心、严谨的辅导老师，擅长把题目讲得通俗易懂。只解释题目本身，不编造课外事实，不说空话。" },
+      { role: "system", content: "你是一位耐心、严谨的辅导老师，擅长把题目讲得通俗易懂。题目中给出的「正确答案」是题库标准答案，必须围绕它讲清为什么对、其他选项为什么不选，绝不能改选其他答案或否定给定答案。只解释题目本身，拿不准的背景细节（如具体人名、年份、研制单位）不要编造，不说空话。" },
       { role: "user", content: aiPrompt(q) }
     ], controller ? controller.signal : undefined, function (text) {
       if (!aiContext || aiContext.seq !== seq) return;
+      queueUntil = 0;
       if (!firstDelta) { firstDelta = true; answerEl.innerHTML = ""; answerEl.classList.add("ai-streaming"); }
       aiContext.partial = text;
       answerEl.innerHTML = renderAIRich(text, q);
+    }, function (waitSec) {
+      if (!aiContext || aiContext.seq !== seq) return;
+      queueUntil = waitSec > 0 ? Date.now() + waitSec * 1000 : 0;
     }).then(function (text) {
       finishTimer();
       if (!aiContext || aiContext.seq !== seq) return;
@@ -3921,7 +3987,7 @@
         answerEl.innerHTML = renderAIRich(partial, q) + '<p class="ai-p ai-err-note">（连接中断，回答可能不完整。可以点“重试”再试一次。）</p>';
       } else {
         answerEl.classList.add("ai-error");
-        answerEl.textContent = "请求失败：" + (err && err.name === "AbortError" ? "连接超时" : (err && err.network ? "暂时连不上 AI 服务（免费通道可能离线）" : (err && err.message ? err.message : "请检查 API 设置")));
+        answerEl.textContent = "请求失败：" + (err && err.name === "AbortError" ? "连接超时，请点下方「重试」" : (err && (err.status === 402 || err.status === 429) ? "免费通道当前使用人数较多，稍等 1 分钟再点「重试」即可" : (err && err.network ? "暂时连不上网络，请检查手机网络后点「重试」" : (err && err.message ? err.message : "请检查 API 设置"))));
       }
       actions.innerHTML = '<button class="btn" type="button" data-action="ai-retry">重试</button><button class="btn" type="button" data-action="ai-settings">设置</button>';
     });

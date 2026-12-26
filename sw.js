@@ -1,5 +1,5 @@
 /* 沛沛专属刷题 Service Worker：在线优先，离线回退本地缓存。 */
-const CACHE = "studyhub-v1.0.30";
+const CACHE = "studyhub-v1.0.31";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,7 +9,7 @@ const ASSETS = [
   "./subjects/anatomy/config.js",
   "./subjects/cs/config.js",
   "./subjects/anatomy/glossary.js",
-  "./app.js",
+  "./app.js?v=1.0.31",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
