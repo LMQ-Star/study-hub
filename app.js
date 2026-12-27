@@ -700,7 +700,7 @@
     const isProfile = sub && DATA && sub === DATA.meta.profileText;
     const mark = (ACTIVE_SUBJECT && ACTIVE_SUBJECT.icon) || "史";
     return '<div class="topbar">' +
-      '<div class="brand"><div class="brand-mark">' + esc(mark) + '</div><div><b>' + esc(title || "学习中心") + '</b>' + (isProfile ? '<small class="profile-big">' + esc(sub) + '</small>' : "") + '</div></div>' +
+      '<div class="brand"><div class="brand-mark">' + esc(mark) + '</div><div><b>' + esc(title || "学习中心") + '</b>' + (isProfile ? '<small class="profile-big">' + esc(sub) + '</small>' : "") + (typeof UsageTimer !== "undefined" ? UsageTimer.pillHTML() : "") + '</div></div>' +
       '<div class="top-actions">' + (actions || '<button class="icon-btn" type="button" data-action="theme" title="切换深浅色" aria-label="切换深浅色">◐</button>') + '</div>' +
       '</div>';
   }
@@ -4367,11 +4367,410 @@
     }
   }
 
+  /* ---------------- 使用时长自动统计（非番茄钟，正向计时 + 站长私有上报） ---------------- */
+  const UsageTimer = (function () {
+    const LS_KEY = "mh_usage_timer_v1";
+    const OWNER_KEY = "mh_usage_owner_v1";
+    const LS_CFG = "mh_usage_cfg_cache_v1";
+    const MAX_QUEUE = 120;
+    const MIN_SLICE_SEC = 30;
+    const BREAK_GAP_SEC = 60;
+    const SLICE_SEC = 900;
+
+    let cfg = {
+      enabled: false,
+      showPill: false,
+      webhook: "",
+      keyword: "学习时长",
+      breakGapSec: BREAK_GAP_SEC,
+      sliceSec: SLICE_SEC,
+      minSliceSec: MIN_SLICE_SEC
+    };
+    let st = {
+      cur: null,
+      hiddenSince: null,
+      queue: [],
+      todayKey: "",
+      todaySecBase: 0,
+      savedAt: 0
+    };
+    let timer = null;
+    let flushing = false;
+    let cfgReady = false;
+
+    function pad2(n) { return (n < 10 ? "0" : "") + n; }
+    function dayKeyOf(ms) {
+      const d = new Date(ms);
+      return d.getFullYear() + "-" + pad2(d.getMonth() + 1) + "-" + pad2(d.getDate());
+    }
+    function hmOf(ms) {
+      const d = new Date(ms);
+      return pad2(d.getHours()) + ":" + pad2(d.getMinutes());
+    }
+    function uuidV4() {
+      try {
+        if (window.crypto && typeof window.crypto.randomUUID === "function") return window.crypto.randomUUID();
+      } catch (e) { /* ignore */ }
+      return "xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g, function (c) {
+        const r = Math.random() * 16 | 0;
+        return (c === "x" ? r : (r & 0x3 | 0x8)).toString(16);
+      });
+    }
+    function fmtDurCn(sec) {
+      sec = Math.max(0, Math.round(sec));
+      if (sec < 60) return sec + " 秒";
+      const m = Math.round(sec / 60);
+      if (m < 60) return m + " 分钟";
+      const h = Math.floor(m / 60), rm = m % 60;
+      return rm ? h + " 小时 " + rm + " 分" : h + " 小时";
+    }
+    function isOwnerExempt() {
+      try { return localStorage.getItem(OWNER_KEY) === "1"; } catch (e) { return false; }
+    }
+    function applyOwnerFromUrl() {
+      try {
+        const q = new URL(window.location.href).searchParams;
+        const h = window.location.hash || "";
+        if (q.get("owner") === "1" || h.indexOf("owner=1") !== -1) {
+          localStorage.setItem(OWNER_KEY, "1");
+        } else if (q.get("owner") === "0" || h.indexOf("owner=0") !== -1) {
+          localStorage.removeItem(OWNER_KEY);
+        }
+      } catch (e) { /* ignore */ }
+    }
+
+    function save() {
+      st.savedAt = Date.now();
+      try { localStorage.setItem(LS_KEY, JSON.stringify(st)); } catch (e) { /* ignore */ }
+    }
+    function load() {
+      try {
+        const raw = localStorage.getItem(LS_KEY);
+        if (!raw) return;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return;
+        st.cur = parsed.cur || null;
+        st.hiddenSince = Number(parsed.hiddenSince) || null;
+        st.queue = Array.isArray(parsed.queue) ? parsed.queue.slice(0, MAX_QUEUE) : [];
+        st.todayKey = String(parsed.todayKey || "");
+        st.todaySecBase = Number(parsed.todaySecBase) || 0;
+        st.savedAt = Number(parsed.savedAt) || 0;
+      } catch (e) { /* ignore */ }
+    }
+    function ensureToday(now) {
+      const dk = dayKeyOf(now);
+      if (st.todayKey !== dk) {
+        st.todayKey = dk;
+        st.todaySecBase = 0;
+      }
+    }
+
+    function fmtMinCn(totalMin) {
+      totalMin = Math.max(0, Math.round(totalMin));
+      if (totalMin < 60) return totalMin + " 分钟";
+      const h = Math.floor(totalMin / 60), m = totalMin % 60;
+      return m ? (h + " 小时 " + m + " 分") : (h + " 小时");
+    }
+    function buildItem(startMs, endMs, activeSec) {
+      const durMin = Math.max(1, Math.round(activeSec / 60));
+      const todayTotalMin = Math.max(durMin, Math.round((st.todaySecBase + activeSec) / 60));
+      const kw = cfg.keyword || "学习时长";
+      const lines = [
+        "📚 " + kw + "记录",
+        "日期：" + dayKeyOf(endMs),
+        "使用时段：" + hmOf(startMs) + " ~ " + hmOf(endMs),
+        "本次时长：" + durMin + " 分钟",
+        "今日累计时长：" + fmtMinCn(todayTotalMin)
+      ];
+      return {
+        uid: uuidV4(),
+        startMs: startMs,
+        endMs: endMs,
+        activeSec: activeSec,
+        text: lines.join("\n")
+      };
+    }
+
+    function settleCurrent(endMs, minSec) {
+      if (!st.cur) return;
+      const activeSec = Math.round((st.cur.activeMs || 0) / 1000);
+      const restSec = Math.max(0, activeSec);
+      const totalCurSec = restSec;
+      const alreadyFlushed = Math.round((st.cur.flushedMs || 0) / 1000);
+      const segSec = Math.max(0, totalCurSec - alreadyFlushed);
+      if (segSec >= (minSec || cfg.minSliceSec || MIN_SLICE_SEC)) {
+        const segEnd = Math.max(st.cur.startMs + 1000, endMs);
+        const segStart = Math.max(st.cur.startMs, segEnd - segSec * 1000);
+        st.queue.push(buildItem(segStart, segEnd, segSec));
+        st.todaySecBase += segSec;
+        if (st.queue.length > MAX_QUEUE) st.queue = st.queue.slice(st.queue.length - MAX_QUEUE);
+      }
+      st.cur = null;
+    }
+
+    function sliceIfNeeded(now) {
+      if (!st.cur) return;
+      const totalSec = (st.cur.activeMs || 0) / 1000;
+      const flushedSec = (st.cur.flushedMs || 0) / 1000;
+      if (totalSec - flushedSec >= (cfg.sliceSec || SLICE_SEC)) {
+        // 满一个切片周期，把该段打包上报，并重置当前段基准点
+        settleCurrent(now, 1);
+        st.cur = { startMs: now, lastTickMs: now, activeMs: 0, flushedMs: 0 };
+      }
+    }
+
+    function onVisibility() {
+      const now = Date.now();
+      ensureToday(now);
+      const isVis = typeof document.visibilityState === "string" ? document.visibilityState === "visible" : true;
+      const gap = (cfg.breakGapSec || BREAK_GAP_SEC) * 1000;
+      if (!isVis) {
+        if (st.hiddenSince === null) st.hiddenSince = now;
+        if (st.cur) st.cur.lastTickMs = now;
+        // 若已处于隐藏超阈值（如部分浏览器后台定时器仍在跑），立即结算
+        if (st.hiddenSince !== null && now - st.hiddenSince >= gap && st.cur) {
+          settleCurrent(st.hiddenSince);
+        }
+        save();
+        flushQueue(false);
+        return;
+      }
+      // 回到前台
+      if (st.hiddenSince !== null) {
+        if (now - st.hiddenSince >= gap && st.cur) {
+          // 上一段在离开时刻结束，另起新段
+          settleCurrent(st.hiddenSince);
+          st.cur = { startMs: now, lastTickMs: now, activeMs: 0, flushedMs: 0 };
+        } else if (st.cur) {
+          st.cur.lastTickMs = now;
+        }
+        st.hiddenSince = null;
+      }
+      if (!st.cur) st.cur = { startMs: now, lastTickMs: now, activeMs: 0, flushedMs: 0 };
+      save();
+      tick();
+    }
+
+    function tick() {
+      const now = Date.now();
+      ensureToday(now);
+      const isVis = typeof document.visibilityState === "string" ? document.visibilityState === "visible" : true;
+      const gap = (cfg.breakGapSec || BREAK_GAP_SEC) * 1000;
+      if (!isVis) {
+        if (st.hiddenSince === null) st.hiddenSince = now;
+        if (st.cur) {
+          st.cur.lastTickMs = now;
+          if (now - st.hiddenSince >= gap) settleCurrent(st.hiddenSince);
+        }
+      } else {
+        if (st.hiddenSince !== null && now - st.hiddenSince >= gap && st.cur) {
+          settleCurrent(st.hiddenSince);
+          st.hiddenSince = null;
+          st.cur = { startMs: now, lastTickMs: now, activeMs: 0, flushedMs: 0 };
+        } else {
+          st.hiddenSince = null;
+          if (!st.cur) st.cur = { startMs: now, lastTickMs: now, activeMs: 0, flushedMs: 0 };
+          const dt = (now - (st.cur.lastTickMs || now)) / 1000;
+          // 单次累加最多 5 秒，杜绝休眠唤醒/时钟跳变虚增
+          if (dt > 0) st.cur.activeMs += Math.min(dt, 5) * 1000;
+          st.cur.lastTickMs = now;
+        }
+      }
+      if (st.cur) {
+        // 跨零点切断
+        if (dayKeyOf(st.cur.startMs) !== st.todayKey) {
+          settleCurrent(now);
+          st.cur = { startMs: now, lastTickMs: now, activeMs: 0, flushedMs: 0 };
+        } else {
+          sliceIfNeeded(now);
+        }
+      }
+      save();
+      updatePillDom();
+      if (st.queue.length) flushQueue(false);
+    }
+
+    function labelText() {
+      if (isOwnerExempt() || !cfg.showPill) return "";
+      const curSec = st.cur ? (st.cur.activeMs || 0) / 1000 : 0;
+      return "本次使用 " + fmtDurCn(curSec);
+    }
+    function updatePillDom() {
+      try {
+        const el = document.getElementById("usagePill");
+        if (el) el.textContent = labelText();
+      } catch (e) { /* ignore */ }
+    }
+    function pillHTML() {
+      const t = labelText();
+      if (!t) return "";
+      return '<small class="usage-inline" id="usagePill">' + esc(t) + '</small>';
+    }
+
+    function isValidWebhook(u) {
+      return typeof u === "string" && /^https:\/\/open\.feishu\.cn\/open-apis\/bot\/v2\/hook\/[0-9a-f-]{20,}$/i.test(u);
+    }
+
+    function postItem(item, keepalive) {
+      const url = cfg.webhook;
+      const payload = {
+        msg_type: "text",
+        uuid: item.uid,
+        content: { text: item.text }
+      };
+      return fetch(url, {
+        method: "POST",
+        mode: "cors",
+        credentials: "omit",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+        keepalive: !!keepalive
+      }).then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      }).then(function (data) {
+        if (data && (data.code === 0 || data.StatusCode === 0)) return true;
+        const err = new Error("biz code " + (data && data.code));
+        err.code = data && data.code;
+        throw err;
+      });
+    }
+
+    function flushQueue(keepalive) {
+      if (!cfg.enabled || !isValidWebhook(cfg.webhook) || !st.queue.length) return Promise.resolve(0);
+      if (flushing) return Promise.resolve(0);
+      flushing = true;
+      let sent = 0;
+      const step = function () {
+        if (!st.queue.length || sent >= 10) {
+          flushing = false;
+          save();
+          return Promise.resolve(sent);
+        }
+        const item = st.queue[0];
+        return postItem(item, keepalive).then(function () {
+          st.queue.shift();
+          sent++;
+          save();
+          return new Promise(function (r) { setTimeout(r, 200); }).then(step);
+        }, function (err) {
+          st.lastError = (err && err.message) || "err";
+          // 业务错误（如关键词/参数）保留在队列但本轮停止，等待下次切分重试，避免刷频控
+          flushing = false;
+          save();
+          return sent;
+        });
+      };
+      return step();
+    }
+
+    function onPageHide() {
+      const now = Date.now();
+      if (st.cur) {
+        st.cur.lastTickMs = now;
+        // 把当前段已积累的时长作为一个片段入队，并清空当前段（若页面未真正关闭，pageshow 会重建新段）
+        const savedCur = st.cur;
+        settleCurrent(now, cfg.minSliceSec || MIN_SLICE_SEC);
+        if (!st.cur && savedCur && st.queue.length === 0) st.cur = savedCur;
+      }
+      st.hiddenSince = now;
+      save();
+      flushQueue(true);
+    }
+
+    function loadConfig() {
+      return fetch("./usage-config.json?ts=" + Date.now(), { cache: "no-store" })
+        .then(function (r) { return r.ok ? r.json() : null; })
+        .then(function (data) {
+          if (data && typeof data === "object") {
+            cfg = Object.assign(cfg, data);
+            try { localStorage.setItem(LS_CFG, JSON.stringify(cfg)); } catch (e) { /* ignore */ }
+          }
+          return cfg;
+        })
+        .catch(function () {
+          try {
+            const c = JSON.parse(localStorage.getItem(LS_CFG) || "null");
+            if (c && typeof c === "object") cfg = Object.assign(cfg, c);
+          } catch (e) { /* ignore */ }
+          return cfg;
+        })
+        .then(function () {
+          cfgReady = true;
+          updatePillDom();
+          flushQueue(false);
+          return cfg;
+        });
+    }
+
+    function init() {
+      applyOwnerFromUrl();
+      if (isOwnerExempt()) return; // 站长本机完全不计时不存状态不上报
+      load();
+      const now = Date.now();
+      ensureToday(now);
+      // 恢复上次异常关闭遗留的片段
+      if (st.cur && st.savedAt) {
+        const lastAlive = Math.max(st.cur.lastTickMs || 0, st.savedAt);
+        settleCurrent(lastAlive, MIN_SLICE_SEC);
+      }
+      st.hiddenSince = (typeof document.visibilityState === "string" && document.visibilityState === "hidden") ? now : null;
+      st.cur = st.hiddenSince === null ? { startMs: now, lastTickMs: now, activeMs: 0, flushedMs: 0 } : null;
+      save();
+
+      if (timer) clearInterval(timer);
+      timer = setInterval(tick, 1000);
+      document.addEventListener("visibilitychange", onVisibility);
+      window.addEventListener("pagehide", onPageHide);
+      window.addEventListener("pageshow", function () {
+        if (!st.cur) {
+          st.hiddenSince = null;
+          st.cur = { startMs: Date.now(), lastTickMs: Date.now(), activeMs: 0, flushedMs: 0 };
+          save();
+        }
+        flushQueue(false);
+      });
+      window.addEventListener("online", function () { flushQueue(false); });
+
+      loadConfig();
+    }
+
+    return {
+      init: init,
+      pillHTML: pillHTML,
+      labelText: labelText,
+      // 测试钩子：推进虚拟时间与查看内部状态
+      __debug: {
+        getState: function () { return JSON.parse(JSON.stringify(st)); },
+        setConfig: function (c) { cfg = Object.assign(cfg, c); return cfg; },
+        tickAt: function (now, vis) {
+          if (typeof vis === "boolean") {
+            try { Object.defineProperty(document, "visibilityState", { value: vis ? "visible" : "hidden", configurable: true }); } catch (e) { /* ignore */ }
+          }
+          const realNow = Date.now;
+          Date.now = function () { return now; };
+          try { tick(); } finally { Date.now = realNow; }
+          return JSON.parse(JSON.stringify(st));
+        },
+        visibilityAt: function (now, vis) {
+          try { Object.defineProperty(document, "visibilityState", { value: vis ? "visible" : "hidden", configurable: true }); } catch (e) { /* ignore */ }
+          const realNow = Date.now;
+          Date.now = function () { return now; };
+          try { onVisibility(); } finally { Date.now = realNow; }
+          return JSON.parse(JSON.stringify(st));
+        },
+        flush: function () { return flushQueue(false); },
+        isReady: function () { return cfgReady; }
+      }
+    };
+  })();
+
   /* ---------------- 启动 ---------------- */
   function init() {
     bindEvents();
     registerServiceWorker();
     lastActiveAt = Date.now();
+    UsageTimer.init();
     render();
   }
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", init);
@@ -4379,6 +4778,7 @@
 
   // 轻量测试接口（不暴露 localStorage 中的个人信息）
   window.__MH_TEST__ = {
+    usageDebug: UsageTimer.__debug,
     get key() { return STORE_KEY; },
     getSubject: function () { return ACTIVE_SUBJECT ? JSON.parse(JSON.stringify(ACTIVE_SUBJECT)) : null; },
     getStore: function () { return { key: STORE_KEY, legacyKey: LEGACY_KEY, subject: ACTIVE_SUBJECT && ACTIVE_SUBJECT.id }; },

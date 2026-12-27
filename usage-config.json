@@ -1,0 +1,9 @@
+{
+  "enabled": false,
+  "showPill": false,
+  "webhook": "",
+  "keyword": "学习时长",
+  "breakGapSec": 60,
+  "sliceSec": 900,
+  "minSliceSec": 30
+}

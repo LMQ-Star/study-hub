@@ -1,5 +1,5 @@
 /* 沛沛专属刷题 Service Worker：在线优先，离线回退本地缓存。 */
-const CACHE = "studyhub-v1.0.33";
+const CACHE = "studyhub-v1.0.34";
 const ASSETS = [
   "./",
   "./index.html",
@@ -9,7 +9,7 @@ const ASSETS = [
   "./subjects/anatomy/config.js",
   "./subjects/cs/config.js",
   "./subjects/anatomy/glossary.js",
-  "./app.js?v=1.0.33",
+  "./app.js?v=1.0.34",
   "./manifest.webmanifest",
   "./icon.svg",
   "./icon-180.png",
@@ -92,6 +92,7 @@ self.addEventListener("fetch", function (event) {
   if (req.method !== "GET") return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
+  if (url.pathname.indexOf("usage-config.json") !== -1) return;
 
   if (req.mode === "navigate") {
     event.respondWith((async function () {
